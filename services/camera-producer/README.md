@@ -54,7 +54,7 @@ docker compose exec -T camera-producer python -m unittest discover -s tests -v
 python -u scripts/test_camera_e2e.py --persistence
 ```
 
-O teste integrado recebe duas mensagens MQTT, recupera os bytes reais do MinIO com autenticação, compara SHA-256, tamanho e tipo de arquivo com os metadados, verifica HTTP 403 anônimo, reinicia o MinIO e executa novamente `minio-init`. Remove somente os dois objetos observados durante o teste; outros objetos gerados pelo produtor são preservados.
+O teste integrado inicia **câmeras temporárias com identificadores exclusivos**, sem alterar a câmera principal. Ele recebe duas mensagens JPEG sintéticas e uma mensagem PNG obtida de um arquivo de teste local, recupera os bytes armazenados no MinIO, compara SHA-256, tamanho e tipo MIME e verifica HTTP 403 para acessos anônimos. Com `--persistence`, reinicia o MinIO e executa novamente `minio-init`. Ao encerrar, remove apenas os prefixos S3 criados para os testes e o PNG temporário; **nunca remove objetos da câmera principal**.
 
 Para interromper a geração contínua e evitar acúmulo no volume: `docker compose stop camera-producer`.
 

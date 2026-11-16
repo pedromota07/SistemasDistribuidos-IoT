@@ -88,7 +88,7 @@ Não foram identificadas falhas operacionais relevantes na execução validada. 
 - O serviço não expõe portas, usa UID 10001, filesystem somente leitura, `no-new-privileges` e montagem de entrada somente para leitura.
 - O produtor utiliza provisoriamente as credenciais administrativas MinIO no ambiente local. Antes de uso externo, criar usuário/política S3 restritos, gerenciar segredos apropriadamente e autenticar o MQTT.
 - Se o processo terminar depois do upload e antes da publicação MQTT, pode restar um objeto sem evento; não existe outbox durável. MQTT QoS 1 não garante exatamente uma vez e eventos repetidos devem ser deduplicados pelo `event_id` no futuro.
-- A etapa não inclui classificação por YOLO, OCR com Tesseract, gravação dos metadados no InfluxDB nem API de correlação. Os testes verificam os bytes reais dos objetos, SHA-256, negação de acesso anônimo e persistência após reinício do MinIO.
+- A etapa não inclui classificação por YOLO, OCR com Tesseract, gravação dos metadados no InfluxDB nem API de correlação. Os testes verificam os bytes reais dos objetos, SHA-256, negação de acesso anônimo e persistência após reinício do MinIO. O teste integrado usa identificadores de câmera temporários e exclusivos, valida tanto a cena JPEG quanto o modo de leitura de PNG e limpa apenas seus próprios prefixos S3, sem apagar imagens do produtor principal.
 
 ## Evolução prevista
 

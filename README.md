@@ -215,9 +215,9 @@ docker compose exec -T camera-producer python -m unittest discover -s tests -v
 python -u scripts/test_camera_e2e.py --persistence
 ```
 
-O teste integrado confirma duas imagens JPEG reais armazenadas no MinIO, SHA-256, tamanho e tipo correspondentes aos metadados MQTT, acesso anônimo negado e persistência após reinício do MinIO e reinicialização do bucket. Remove somente os objetos que observou durante sua execução.
+O teste integrado utiliza identificadores exclusivos de câmera, sem alterar o serviço principal. Confere dois JPEGs sintéticos e um PNG carregado do diretório local, upload ao MinIO, anúncios MQTT, SHA-256, tamanho, MIME e acesso anônimo negado. Com `--persistence`, reinicia o MinIO e reinicializa o bucket. Na limpeza, exclui **somente os prefixos S3 temporários criados pelo teste**, preservando as fotografias da câmera principal.
 
-**Validação da Etapa 4 (16/11/2026):** oito testes unitários da câmera aprovados; duas imagens JPEG verificadas por SHA-256, tamanho e tipo MIME; acesso anônimo recusado (HTTP 403); persistência comprovada após reinício do MinIO e execução do inicializador idempotente do bucket. Os 25 testes unitários das Etapas 1–3 e as regressões de MQTT, ingestão no InfluxDB e autenticação também passaram.
+**Validação da Etapa 4 (16/11/2026):** oito testes unitários da câmera aprovados; duas imagens JPEG sintéticas e uma imagem PNG de arquivo testadas de ponta a ponta, com verificação de SHA-256, tamanho e MIME; acesso anônimo recusado (HTTP 403); persistência comprovada após reinício do MinIO e execução do inicializador idempotente do bucket. O teste foi corrigido para usar câmeras isoladas e não remover dados do produtor principal. Os 25 testes unitários das Etapas 1–3 e as regressões de MQTT, ingestão no InfluxDB e autenticação também passaram.
 
 Para interromper a produção periódica e evitar acúmulo de arquivos no MinIO: `docker compose stop camera-producer`.
 
