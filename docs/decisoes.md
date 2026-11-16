@@ -60,4 +60,6 @@ Não foram identificadas falhas operacionais relevantes na execução validada. 
 
 FastAPI está previsto para os microsserviços futuros, com autenticação OAuth2/OIDC a definir. YOLO e Tesseract deverão produzir resultados associados à imagem de origem e ao timestamp de captura. Contratos de mensagens, identificadores e timestamps precisam ser definidos antes dos produtores e consumidores.
 
-Nada dessas camadas foi implementado nesta etapa. Autenticação e ACLs do MQTT continuam pendentes antes de qualquer exposição em rede. As mudanças da Etapa 0B permanecem sem staging ou commit para revisão do grupo. A declaração acadêmica de uso de IA deverá seguir as regras da instituição.
+A Etapa 1 acrescenta um produtor de leituras simuladas em Python 3.11 e paho-mqtt 2.1.0, sem acesso direto ao InfluxDB. As mensagens usam UTC na origem (ISO 8601 com milissegundos), identificador único por evento e QoS 1, com reconexão exponencial. O intervalo é contado após a confirmação do envio anterior. A suavização é senoidal com ruído pequeno; números simulados não são medidas físicas reais. A função `ler_sensor()` poderá ser substituída pelo adaptador do sensor real.
+
+O QoS 1 permite mensagens repetidas se houver falha antes da confirmação; a deduplicação por `event_id` ficará no microsserviço de ingestão. O produtor não possui fila durável para sobreviver ao encerramento do processo. Autenticação e ACLs do MQTT continuam pendentes antes de qualquer exposição em rede. A declaração acadêmica de uso de IA deverá seguir as regras da instituição.

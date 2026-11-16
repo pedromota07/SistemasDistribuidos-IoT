@@ -1,6 +1,6 @@
 # Sistema Distribuído de Monitoramento IoT
 
-Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. A infraestrutura local das etapas 0A e 0B está implementada e testada. Os serviços de aplicação ainda não foram desenvolvidos.
+Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. O broker MQTT, os armazenamentos e o produtor de leituras simuladas estão implementados; ingestão no banco, autenticação, câmera e visão computacional são etapas futuras.
 
 ## Arquitetura atual
 
@@ -9,12 +9,13 @@ Os serviços compartilham a rede Docker `sd-net` (bridge). Cada integrante execu
 | Serviço | Função | Acesso no computador |
 | --- | --- | --- |
 | Mosquitto | Broker MQTT para publicação e assinatura | `127.0.0.1:1883` |
+| Sensor simulado | Microsserviço Python 3.11 publicando leituras MQTT | Somente rede Docker |
 | InfluxDB OSS 2.7.12 | Séries temporais; bucket `sensores` | <http://127.0.0.1:8086> |
 | MinIO | Objetos S3; bucket privado `fotos` | API: <http://127.0.0.1:9000> |
 | Console MinIO | Administração e navegação pelos objetos | <http://127.0.0.1:9001> |
 | `minio-init` | Cria `fotos` e remove permissões anônimas | Executa uma vez e termina com código 0 |
 
-Na rede Docker, os futuros serviços utilizarão `mosquitto:1883`, `influxdb:8086` e `minio:9000`. Por enquanto, não há ligação automática entre MQTT e os bancos: somente a infraestrutura está disponível.
+Na rede Docker, os serviços utilizam `mosquitto:1883`, `influxdb:8086` e `minio:9000`. O simulador publica eventos no tópico MQTT `sensores/<id>/leituras`. **As leituras ainda não são gravadas no InfluxDB**: o microsserviço de ingestão será implementado na próxima etapa.
 
 Os volumes nomeados são `mosquitto_data`, `influxdb_data`, `influxdb_config` e `minio_data`. O Compose acrescenta o nome do projeto aos recursos. Leituras futuras serão armazenadas com timestamps UTC; o teste atual utiliza epoch em nanossegundos.
 
@@ -96,6 +97,52 @@ docker compose exec mosquitto mosquitto_pub -h localhost -t teste/sd -m validaca
 
 O primeiro terminal deve receber `validacao`. Use `Ctrl+C` para encerrar a assinatura.
 
+## Etapa 1 — Sensor simulado (Python + MQTT)
+
+Inicie o produtor MQTT com o Compose:
+
+```powershell
+docker compose up -d --build sensor-simulator
+docker compose logs -f sensor-simulator
+```
+
+O serviço aguarda o Mosquitto ficar saudável e publica no tópico `sensores/sensor-01/leituras` a cada cinco segundos, após confirmar o envio anterior. Os eventos contêm `event_id`, `sensor_id`, `timestamp` (UTC ISO 8601 com milissegundos), `tipo`, `valor` e `unidade`. Cada evento mantém um identificador próprio, importante para deduplicar uma entrega QoS 1 que seja repetida. O simulador utiliza temperatura com tendência suave e pequeno ruído, não medições reais.
+
+Para acompanhar as mensagens, sem outros serviços Python:
+
+```powershell
+docker compose exec mosquitto mosquitto_sub -h localhost -t 'sensores/+/leituras' -v -C 3
+```
+
+Opcionalmente, altere no `.env` `SENSOR_ID`, `SENSOR_TYPE`, `SENSOR_UNIT`, `SENSOR_INTERVAL_SECONDS`, `SENSOR_BASE_VALUE`, `SENSOR_AMPLITUDE` e `SENSOR_NOISE` (padrões documentados no `.env.example`). Recrie o serviço após mudar parâmetros: `docker compose up -d --force-recreate sensor-simulator`.
+
+Teste unitário local (Python 3.10+):
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Teste de integração, incluindo publicação real e reconexão após reiniciar apenas o broker:
+
+```powershell
+python -u scripts/test_sensor_e2e.py --reconnect
+```
+
+O simulador possui reconexão MQTT com espera crescente de 1 a 30 s e confirma as publicações com QoS 1. Não guarda uma fila durável entre reinícios do processo. O contrato, as limitações e a substituição por um sensor real estão em [services/sensor-simulator/README.md](services/sensor-simulator/README.md).
+
+**Nesta etapa, nenhum evento MQTT é persistido no InfluxDB.** Isso será feito na Etapa 2.
+
+### Validação da Etapa 1 — 16/11/2026
+
+- Cinco testes unitários aprovados (modelo de leitura, formato, horário UTC, valores e variação suave).
+- Container Python 3.11 criado e iniciado; usuário de execução sem privilégios de root (`uid=10001`).
+- Três mensagens MQTT recebidas com JSON, `event_id` único e timestamps UTC válidos.
+- Após reiniciar o Mosquitto, duas novas mensagens foram recebidas sem reiniciar manualmente o simulador.
+- A suíte de regressão da infraestrutura da Etapa 0B passou, inclusive persistência após reinícios.
+- `docker compose config --quiet` e auditoria de arquivos sensíveis passaram.
+
+O teste de reconexão verifica um reinício real do broker, não uma indisponibilidade de rede de longa duração.
+
 ## Testar buckets, acesso privado e persistência
 
 Com os serviços iniciados:
@@ -133,4 +180,4 @@ Os logs não apresentaram falhas operacionais relevantes. Foram observados o avi
 
 Todas as portas publicadas ficam em `127.0.0.1`. O MQTT mantém a configuração anônima local da Etapa 0A; autenticação e ACLs deverão ser tratadas antes de uso em rede. O bucket `fotos` não permite acesso público. As credenciais administrativas dos bancos servem para configuração local; futuras aplicações deverão receber permissões apropriadas ao seu papel.
 
-Concluído: infraestrutura MQTT, InfluxDB e MinIO com persistência, configuração local e testes. Pendentes: sensor simulado, ingestão MQTT, autenticação OAuth2/JWT, API de correlação, câmera, YOLO/Tesseract, dashboard, frontend e CI/CD. Esses componentes não fazem parte da Etapa 0B.
+Concluído: infraestrutura MQTT, InfluxDB e MinIO com persistência e testes; simulador de sensor publicando eventos via MQTT com QoS 1. Pendentes: ingestão MQTT no InfluxDB, autenticação OAuth2/JWT, API de correlação, câmera e YOLO/Tesseract. Dashboard, frontend e CI/CD não foram implementados.
