@@ -6,6 +6,32 @@ services:
     volumes:
       - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto_data:/mosquitto/data
+    healthcheck:
+      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-t", "infra/health", "-n"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - sd-net
+
+  sensor-simulator:
+    build:
+      context: ./services/sensor-simulator
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      SENSOR_ID: ${SENSOR_ID:-sensor-01}
+      SENSOR_TYPE: ${SENSOR_TYPE:-temperatura}
+      SENSOR_UNIT: ${SENSOR_UNIT:-C}
+      SENSOR_INTERVAL_SECONDS: ${SENSOR_INTERVAL_SECONDS:-5}
+      SENSOR_BASE_VALUE: ${SENSOR_BASE_VALUE:-23.4}
+      SENSOR_AMPLITUDE: ${SENSOR_AMPLITUDE:-1.5}
+      SENSOR_NOISE: ${SENSOR_NOISE:-0.05}
     restart: unless-stopped
     networks:
       - sd-net
