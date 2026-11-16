@@ -1,6 +1,6 @@
 # Sistema Distribuído de Monitoramento IoT
 
-Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. O broker MQTT, o simulador de sensores, a ingestão no InfluxDB e o armazenamento de objetos estão implementados; autenticação, câmera e visão computacional são etapas futuras.
+Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. O broker MQTT, o simulador, a ingestão no InfluxDB, o armazenamento de objetos e uma API local de autenticação de serviços por OAuth2/JWT estão implementados. Câmera, API de correlação e visão computacional são etapas futuras.
 
 ## Arquitetura atual
 
@@ -11,6 +11,7 @@ Os serviços compartilham a rede Docker `sd-net` (bridge). Cada integrante execu
 | Mosquitto | Broker MQTT para publicação e assinatura | `127.0.0.1:1883` |
 | Sensor simulado | Microsserviço Python 3.11 publicando leituras MQTT | Somente rede Docker |
 | Ingestão MQTT | Consumidor Python que valida e persiste as leituras | Somente rede Docker |
+| API de autenticação | Emite e valida JWT para serviços via OAuth2 client_credentials | <http://127.0.0.1:8000/docs> |
 | InfluxDB OSS 2.7.12 | Séries temporais; bucket `sensores` | <http://127.0.0.1:8086> |
 | MinIO | Objetos S3; bucket privado `fotos` | API: <http://127.0.0.1:9000> |
 | Console MinIO | Administração e navegação pelos objetos | <http://127.0.0.1:9001> |
@@ -25,7 +26,7 @@ Os volumes nomeados são `mosquitto_data`, `influxdb_data`, `influxdb_config` e 
 - Docker Desktop em execução, com containers Linux e Docker Compose v2 ou superior.
 - Python 3.10+ para gerar a configuração e executar os testes; os scripts usam somente a biblioteca padrão.
 - Acesso ao Docker Hub e ao GitHub Container Registry (GHCR) para baixar as imagens.
-- Portas locais 1883, 8086, 9000 e 9001 disponíveis.
+- Portas locais 1883, 8000, 8086, 9000 e 9001 disponíveis.
 
 O MinIO usa uma imagem comunitária, fixada por versão e digest. As versões efetivamente verificadas, a origem e as limitações estão em [docs/decisoes.md](docs/decisoes.md).
 
@@ -49,6 +50,11 @@ O gerador lê `.env.example` e cria `.env` com senhas aleatórias de 256 bits e 
 | `INFLUXDB_ORG` | Organização à qual pertence o bucket `sensores` |
 | `MINIO_ROOT_USER` | Usuário administrativo do MinIO |
 | `MINIO_ROOT_PASSWORD` | Senha local do MinIO |
+| `AUTH_CLIENT_ID` | Identificador do cliente OAuth2 local |
+| `AUTH_CLIENT_SECRET` | Credencial secreta do cliente OAuth2 |
+| `AUTH_JWT_SECRET` | Chave local de assinatura JWT HS256 |
+| `AUTH_ISSUER` | Identificador do emissor dos tokens |
+| `AUTH_AUDIENCE` | Identificador da API que recebe os tokens |
 
 Todos são obrigatórios. Ajuste os nomes de usuário e a organização antes do primeiro início, se necessário. Use o gerador para senhas sem caracteres que exigiriam codificação na URL usada pelo cliente `mc`. Não use os valores demonstrativos das senhas e do token de `.env.example`.
 
@@ -166,6 +172,34 @@ Os limites de fila, retransmissão, idempotência e recuperação estão explica
 
 **Validação da Etapa 2 (16/11/2026):** 13 testes unitários aprovados; leitura real persistida via MQTT com timestamp e UUID; evento repetido sem duplicar ponto; JSON inválido isolado; escrita pendente recuperada após reiniciar o InfluxDB. A suíte de regressão da infraestrutura, incluindo persistência após reinicialização, também foi aprovada. Os testes integrados removeram apenas os registros exclusivos de cada execução.
 
+## Etapa 3 — Autenticação de serviços OAuth2/JWT
+
+O serviço `auth-api` implementa **OAuth2 client_credentials**, apropriado para autenticar aplicações entre si em um ambiente local. Ele emite JWT com assinatura HS256, expiração de 15 minutos, emissor e público específicos. O acesso à rota `/api/protegido` exige um Bearer JWT com escopo `sensores:ler`; `/api/administracao` exige o escopo `sensores:administrar`, não concedido ao cliente demonstrativo.
+
+Na instalação atual, gere somente as variáveis novas no `.env` existente:
+
+```powershell
+python scripts/init_auth_env.py
+docker compose config --quiet
+docker compose up -d --build auth-api
+docker compose ps
+```
+
+Para novas instalações, `python scripts/init_env.py` já cria todas as variáveis necessárias (bancos e autenticação), sem sobrescrever um `.env` existente.
+
+Endpoints locais: <http://127.0.0.1:8000/health>, <http://127.0.0.1:8000/oauth/token> e [documentação interativa](http://127.0.0.1:8000/docs). O endpoint `POST /oauth/token` exige `grant_type=client_credentials` e credenciais via HTTP Basic. Nunca mostre ou envie as credenciais e o JWT ao GitHub ou aos logs.
+
+```powershell
+docker compose exec -T auth-api python -m unittest discover -s tests -v
+python -u scripts/test_auth_e2e.py
+```
+
+Os testes validam assinatura, expiração, escopos, recusas de token ou cliente inválido e comportamento após reiniciar o container. Detalhes em [services/auth-api/README.md](services/auth-api/README.md).
+
+**Validação da Etapa 3 — 16/11/2026:** 12 testes unitários de autenticação aprovados, incluindo expiração e validação de assinatura, emissor e público. O teste HTTP aprovou credenciais válidas e inválidas, grant e escopos recusados, recurso privado autorizado, acesso administrativo negado, token adulterado rejeitado, OpenAPI e persistência da validade após reiniciar o container. A regressão da infraestrutura anterior também passou.
+
+**Limites:** esse fluxo não autentica pessoas e não protege automaticamente MQTT, MinIO ou InfluxDB. A API protegida atual é uma rota demonstrativa. Para login humano, será necessário um provedor OIDC com Authorization Code + PKCE. A versão local utiliza HTTP restrito a `127.0.0.1`, sem TLS, revogação de tokens, rotação automatizada de chaves ou controle de tentativas. Não deve ser exposta diretamente à internet.
+
 ## Testar buckets, acesso privado e persistência
 
 Com os serviços iniciados:
@@ -203,4 +237,4 @@ Os logs não apresentaram falhas operacionais relevantes. Foram observados o avi
 
 Todas as portas publicadas ficam em `127.0.0.1`. O MQTT mantém a configuração anônima local da Etapa 0A; autenticação e ACLs deverão ser tratadas antes de uso em rede. O bucket `fotos` não permite acesso público. As credenciais administrativas dos bancos servem para configuração local; futuras aplicações deverão receber permissões apropriadas ao seu papel.
 
-Concluído: infraestrutura MQTT, InfluxDB e MinIO; simulador de sensor publicando MQTT com QoS 1; consumidor MQTT validando e armazenando leituras por timestamp no InfluxDB. Pendentes: autenticação OAuth2/JWT, API de correlação, câmera e YOLO/Tesseract. Dashboard, frontend e CI/CD não foram implementados.
+Concluído: infraestrutura MQTT, InfluxDB e MinIO; sensor simulado e ingestor MQTT; autenticação local entre serviços com OAuth2 client_credentials e JWT. Pendentes: login de usuários por OIDC, API de correlação, câmera e YOLO/Tesseract. Dashboard, frontend e CI/CD não foram implementados.

@@ -5,7 +5,7 @@
 - Docker Compose com rede bridge compartilhada `sd-net` e volumes nomeados. Não há dependência de instalação local dos bancos.
 - Mosquitto `eclipse-mosquitto:2`, sua configuração e seu volume foram preservados da Etapa 0A. O broker continua permitindo acesso anônimo apenas no ambiente local, com a porta publicada em `127.0.0.1`.
 - InfluxDB OSS `2.7.12`, com os volumes `/var/lib/influxdb2` e `/etc/influxdb2`, organização configurável e bucket inicial `sensores`. A versão foi mantida da implementação parcial, com a inicialização e a API efetivamente testadas. O setup só é aplicado em volumes vazios.
-- Timestamps de leituras serão UTC. A validação atual usa epoch em nanossegundos e leitura via Flux; não existe serviço de ingestão ainda.
+- Leituras utilizam timestamps UTC definidos pelo produtor. A ingestão MQTT para InfluxDB já foi implementada na Etapa 2, preservando o horário original no Line Protocol.
 - MinIO com um único nó/disco e volume `/data`, adequado ao escopo local. A persistência protege contra a substituição dos containers, mas não contra perda do disco nem substitui backup.
 - Portas 1883, 8086, 9000 e 9001 publicadas exclusivamente em `127.0.0.1`. Dentro da rede Docker, a comunicação ocorre pelos nomes dos serviços.
 
@@ -66,6 +66,18 @@ Não foram identificadas falhas operacionais relevantes na execução validada. 
 - A repetição do mesmo evento (tags e timestamp iguais) produz um único ponto no InfluxDB. Eventos diferentes com timestamp idêntico na mesma série podem se sobrescrever; a deduplicação por UUID independente ainda não existe.
 - Por enquanto o consumidor utiliza o token administrativo do InfluxDB apenas no ambiente local. Antes de uso em rede, criar credencial restrita de escrita para o bucket `sensores` e autenticar o MQTT.
 - O teste de integração publica eventos identificados, verifica persistência, repetição, mensagens inválidas e recuperação após interrupção do InfluxDB, removendo somente os pontos de teste.
+
+## Autenticação e autorização — Etapa 3
+
+- Foi criada uma API FastAPI local (`auth-api`), acessível somente por `127.0.0.1:8000`, integrada à rede Docker `sd-net`. O container utiliza UID não privilegiado, filesystem somente leitura e `no-new-privileges`.
+- O fluxo implementado é **OAuth2 client_credentials**: autentica um cliente de serviço por HTTP Basic no endpoint `/oauth/token`; não corresponde a login de pessoas.
+- O cliente recebe somente `sensores:ler`. Um escopo administrativo não pode ser emitido para esse cliente. O FastAPI declara os escopos e o fluxo `clientCredentials` no OpenAPI.
+- Os JWTs são assinados com HS256 via PyJWT, com expiração de 900 segundos e validação de `iss`, `aud`, `sub`, `iat`, `nbf`, `exp`, `jti`, assinatura e escopos. O endpoint desabilita cache de tokens.
+- `scripts/init_env.py` cria as credenciais em novas instalações. `scripts/init_auth_env.py` acrescenta apenas variáveis de autenticação ausentes em instalações existentes, preservando o `.env` anterior. Chave JWT com 64 bytes aleatórios, segredo de cliente com 32 bytes aleatórios, ambos codificados em hexadecimal.
+- As rotas `/api/protegido` e `/api/administracao` são exemplos de controle de acesso; ainda não existe rota de consulta ao InfluxDB protegida por token.
+- A versão didática não usa TLS (somente loopback), revogação, rotação automática, armazenamento persistente de clientes ou prevenção de tentativas em massa; não deve ser exposta em rede.
+- A autenticação de usuários finais exigirá futuramente provedor OIDC com **Authorization Code + PKCE**. Para vários serviços, recomenda-se separar o emissor de tokens do validador usando chaves públicas/JWKS ou provedor externo.
+- Este JWT não substitui o token de API do InfluxDB, a autenticação MQTT nem as credenciais do MinIO. Esses mecanismos serão tratados em suas respectivas camadas.
 
 ## Evolução prevista
 
