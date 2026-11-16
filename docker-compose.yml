@@ -1,0 +1,19 @@
+# Etapa 0A: apenas o broker MQTT, para validar a infraestrutura em partes.
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto_data:/mosquitto/data
+    restart: unless-stopped
+    networks:
+      - sd-net
+
+volumes:
+  mosquitto_data:
+
+networks:
+  sd-net:
+    driver: bridge

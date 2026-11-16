@@ -1,0 +1,39 @@
+# Credenciais e configuracoes locais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# IDE e sistema
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Logs, artefatos e volumes locais
+*.log
+data/
+volumes/
+tmp/
+temp/
+*.db
+*.sqlite
+*.sqlite3
+
+# Pesos de modelos e dados brutos grandes
+*.pt
+*.onnx
+*.engine
