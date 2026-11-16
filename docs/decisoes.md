@@ -56,10 +56,21 @@ Na validação de 16/11/2026 todos esses testes passaram. A inspeção dos logs 
 
 Não foram identificadas falhas operacionais relevantes na execução validada. A verificação de versões e funcionalidade não equivale a uma auditoria completa de vulnerabilidades da imagem comunitária.
 
+## Ingestão de séries temporais — Etapa 2
+
+- O serviço `sensor-ingestor` é um processo independente escrito em Python 3.11 com `paho-mqtt` 2.1.0. Ele assina `sensores/+/leituras` com QoS 1.
+- O contrato valida o tópico e o `sensor_id`, o UUID, o timestamp UTC ISO 8601 com milissegundos, o tipo, a unidade e o valor numérico finito, limitando payloads a 2 KiB. Eventos inválidos recebem ACK com aviso, sem persistência.
+- A escrita é síncrona na API HTTP do InfluxDB 2.x e utiliza o timestamp original. O ACK MQTT é emitido somente após HTTP 204; falhas temporárias são retentadas com espera crescente.
+- O consumidor utiliza sessão MQTT persistente e fila de memória com limite de 256 mensagens. Há recuperação automática após reiniciar o InfluxDB, mas não há fila durável no consumidor, garantia absoluta de exatamente uma vez ou proteção contra perda permanente do broker/disco.
+- Na medição `leitura_sensor`, `sensor_id`, `tipo` e `unidade` são tags. `valor` e `event_id` são fields; `event_id` não é tag para evitar cardinalidade excessiva.
+- A repetição do mesmo evento (tags e timestamp iguais) produz um único ponto no InfluxDB. Eventos diferentes com timestamp idêntico na mesma série podem se sobrescrever; a deduplicação por UUID independente ainda não existe.
+- Por enquanto o consumidor utiliza o token administrativo do InfluxDB apenas no ambiente local. Antes de uso em rede, criar credencial restrita de escrita para o bucket `sensores` e autenticar o MQTT.
+- O teste de integração publica eventos identificados, verifica persistência, repetição, mensagens inválidas e recuperação após interrupção do InfluxDB, removendo somente os pontos de teste.
+
 ## Evolução prevista
 
 FastAPI está previsto para os microsserviços futuros, com autenticação OAuth2/OIDC a definir. YOLO e Tesseract deverão produzir resultados associados à imagem de origem e ao timestamp de captura. Contratos de mensagens, identificadores e timestamps precisam ser definidos antes dos produtores e consumidores.
 
 A Etapa 1 acrescenta um produtor de leituras simuladas em Python 3.11 e paho-mqtt 2.1.0, sem acesso direto ao InfluxDB. As mensagens usam UTC na origem (ISO 8601 com milissegundos), identificador único por evento e QoS 1, com reconexão exponencial. O intervalo é contado após a confirmação do envio anterior. A suavização é senoidal com ruído pequeno; números simulados não são medidas físicas reais. A função `ler_sensor()` poderá ser substituída pelo adaptador do sensor real.
 
-O QoS 1 permite mensagens repetidas se houver falha antes da confirmação; a deduplicação por `event_id` ficará no microsserviço de ingestão. O produtor não possui fila durável para sobreviver ao encerramento do processo. Autenticação e ACLs do MQTT continuam pendentes antes de qualquer exposição em rede. A declaração acadêmica de uso de IA deverá seguir as regras da instituição.
+O QoS 1 permite mensagens repetidas se houver falha antes da confirmação. A Etapa 2 armazena `event_id` como field para rastreabilidade e utiliza as chaves naturais da série no InfluxDB (medição + tags + timestamp) para tornar a repetição do mesmo evento idempotente. Ainda não existe deduplicação independente por UUID em diferentes timestamps. O produtor não possui fila durável para sobreviver ao encerramento do processo. Autenticação e ACLs do MQTT continuam pendentes antes de qualquer exposição em rede. A declaração acadêmica de uso de IA deverá seguir as regras da instituição.
