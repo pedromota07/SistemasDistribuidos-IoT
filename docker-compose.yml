@@ -36,6 +36,25 @@ services:
     networks:
       - sd-net
 
+  sensor-ingestor:
+    build:
+      context: ./services/sensor-ingestor
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      INFLUXDB_URL: http://influxdb:8086
+      INFLUXDB_ORG: ${INFLUXDB_ORG:?Configure INFLUXDB_ORG}
+      INFLUXDB_BUCKET: sensores
+      INFLUXDB_TOKEN: ${INFLUXDB_ADMIN_TOKEN:?Configure INFLUXDB_ADMIN_TOKEN}
+    restart: unless-stopped
+    networks:
+      - sd-net
+
   influxdb:
     image: influxdb:2.7.12
     ports:

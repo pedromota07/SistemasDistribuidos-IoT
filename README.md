@@ -1,6 +1,6 @@
 # Sistema Distribuído de Monitoramento IoT
 
-Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. O broker MQTT, os armazenamentos e o produtor de leituras simuladas estão implementados; ingestão no banco, autenticação, câmera e visão computacional são etapas futuras.
+Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. O broker MQTT, o simulador de sensores, a ingestão no InfluxDB e o armazenamento de objetos estão implementados; autenticação, câmera e visão computacional são etapas futuras.
 
 ## Arquitetura atual
 
@@ -10,12 +10,13 @@ Os serviços compartilham a rede Docker `sd-net` (bridge). Cada integrante execu
 | --- | --- | --- |
 | Mosquitto | Broker MQTT para publicação e assinatura | `127.0.0.1:1883` |
 | Sensor simulado | Microsserviço Python 3.11 publicando leituras MQTT | Somente rede Docker |
+| Ingestão MQTT | Consumidor Python que valida e persiste as leituras | Somente rede Docker |
 | InfluxDB OSS 2.7.12 | Séries temporais; bucket `sensores` | <http://127.0.0.1:8086> |
 | MinIO | Objetos S3; bucket privado `fotos` | API: <http://127.0.0.1:9000> |
 | Console MinIO | Administração e navegação pelos objetos | <http://127.0.0.1:9001> |
 | `minio-init` | Cria `fotos` e remove permissões anônimas | Executa uma vez e termina com código 0 |
 
-Na rede Docker, os serviços utilizam `mosquitto:1883`, `influxdb:8086` e `minio:9000`. O simulador publica eventos no tópico MQTT `sensores/<id>/leituras`. **As leituras ainda não são gravadas no InfluxDB**: o microsserviço de ingestão será implementado na próxima etapa.
+Na rede Docker, os serviços utilizam `mosquitto:1883`, `influxdb:8086` e `minio:9000`. O simulador publica eventos no tópico MQTT `sensores/<id>/leituras`. O serviço `sensor-ingestor` assina `sensores/+/leituras`, valida as mensagens e grava a medição `leitura_sensor` no bucket `sensores` do InfluxDB usando o horário original do produtor.
 
 Os volumes nomeados são `mosquitto_data`, `influxdb_data`, `influxdb_config` e `minio_data`. O Compose acrescenta o nome do projeto aos recursos. Leituras futuras serão armazenadas com timestamps UTC; o teste atual utiliza epoch em nanossegundos.
 
@@ -130,7 +131,7 @@ python -u scripts/test_sensor_e2e.py --reconnect
 
 O simulador possui reconexão MQTT com espera crescente de 1 a 30 s e confirma as publicações com QoS 1. Não guarda uma fila durável entre reinícios do processo. O contrato, as limitações e a substituição por um sensor real estão em [services/sensor-simulator/README.md](services/sensor-simulator/README.md).
 
-**Nesta etapa, nenhum evento MQTT é persistido no InfluxDB.** Isso será feito na Etapa 2.
+**A Etapa 2 acrescentou a persistência dessas leituras no InfluxDB**, por meio de um consumidor independente.
 
 ### Validação da Etapa 1 — 16/11/2026
 
@@ -142,6 +143,28 @@ O simulador possui reconexão MQTT com espera crescente de 1 a 30 s e confirma a
 - `docker compose config --quiet` e auditoria de arquivos sensíveis passaram.
 
 O teste de reconexão verifica um reinício real do broker, não uma indisponibilidade de rede de longa duração.
+
+## Etapa 2 — Ingestão MQTT no InfluxDB
+
+O serviço `sensor-ingestor` recebe eventos do tópico `sensores/+/leituras`, verifica o contrato JSON e grava cada leitura na medição `leitura_sensor` do bucket `sensores`.
+
+O registro possui tags `sensor_id`, `tipo` e `unidade`; os fields são `valor` e `event_id`. O timestamp é preservado a partir do produtor, sem substituí-lo pelo horário de recebimento. O consumidor usa QoS 1 e ACK manual após a confirmação da escrita no InfluxDB.
+
+```powershell
+docker compose up -d --build sensor-ingestor
+docker compose logs -f sensor-ingestor
+python -m unittest discover -s tests -v
+python -u scripts/test_ingestion_e2e.py
+python -u scripts/test_ingestion_e2e.py --outage
+```
+
+**Atenção:** o teste `--outage` interrompe temporariamente o InfluxDB e depois o reinicia, sem remover volumes. O teste usa identificadores exclusivos e apaga apenas os próprios pontos.
+
+No ambiente local, o consumidor recebe temporariamente o token administrativo do InfluxDB via `.env`. Antes de expor o sistema em rede, será necessário substituí-lo por um token com permissão exclusiva de escrita e configurar autenticação no broker. O consumidor não publica nenhuma porta no host.
+
+Os limites de fila, retransmissão, idempotência e recuperação estão explicados em [services/sensor-ingestor/README.md](services/sensor-ingestor/README.md).
+
+**Validação da Etapa 2 (16/11/2026):** 13 testes unitários aprovados; leitura real persistida via MQTT com timestamp e UUID; evento repetido sem duplicar ponto; JSON inválido isolado; escrita pendente recuperada após reiniciar o InfluxDB. A suíte de regressão da infraestrutura, incluindo persistência após reinicialização, também foi aprovada. Os testes integrados removeram apenas os registros exclusivos de cada execução.
 
 ## Testar buckets, acesso privado e persistência
 
@@ -180,4 +203,4 @@ Os logs não apresentaram falhas operacionais relevantes. Foram observados o avi
 
 Todas as portas publicadas ficam em `127.0.0.1`. O MQTT mantém a configuração anônima local da Etapa 0A; autenticação e ACLs deverão ser tratadas antes de uso em rede. O bucket `fotos` não permite acesso público. As credenciais administrativas dos bancos servem para configuração local; futuras aplicações deverão receber permissões apropriadas ao seu papel.
 
-Concluído: infraestrutura MQTT, InfluxDB e MinIO com persistência e testes; simulador de sensor publicando eventos via MQTT com QoS 1. Pendentes: ingestão MQTT no InfluxDB, autenticação OAuth2/JWT, API de correlação, câmera e YOLO/Tesseract. Dashboard, frontend e CI/CD não foram implementados.
+Concluído: infraestrutura MQTT, InfluxDB e MinIO; simulador de sensor publicando MQTT com QoS 1; consumidor MQTT validando e armazenando leituras por timestamp no InfluxDB. Pendentes: autenticação OAuth2/JWT, API de correlação, câmera e YOLO/Tesseract. Dashboard, frontend e CI/CD não foram implementados.
