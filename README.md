@@ -1,6 +1,6 @@
 # Sistema Distribuído de Monitoramento IoT
 
-Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. O broker MQTT, o simulador, a ingestão no InfluxDB, o armazenamento de objetos e uma API local de autenticação de serviços por OAuth2/JWT estão implementados. Câmera, API de correlação e visão computacional são etapas futuras.
+Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. O broker MQTT, o simulador, a ingestão no InfluxDB, o armazenamento de objetos, a API local de autenticação OAuth2/JWT e um produtor de imagens com metadados MQTT estão implementados. A integração com webcam física, a API de correlação e a visão computacional permanecem como etapas futuras.
 
 ## Arquitetura atual
 
@@ -12,6 +12,7 @@ Os serviços compartilham a rede Docker `sd-net` (bridge). Cada integrante execu
 | Sensor simulado | Microsserviço Python 3.11 publicando leituras MQTT | Somente rede Docker |
 | Ingestão MQTT | Consumidor Python que valida e persiste as leituras | Somente rede Docker |
 | API de autenticação | Emite e valida JWT para serviços via OAuth2 client_credentials | <http://127.0.0.1:8000/docs> |
+| Produtor de câmera | Imagem sintética ou arquivo JPEG/PNG → bucket privado `fotos` + evento MQTT | Somente rede Docker |
 | InfluxDB OSS 2.7.12 | Séries temporais; bucket `sensores` | <http://127.0.0.1:8086> |
 | MinIO | Objetos S3; bucket privado `fotos` | API: <http://127.0.0.1:9000> |
 | Console MinIO | Administração e navegação pelos objetos | <http://127.0.0.1:9001> |
@@ -19,7 +20,7 @@ Os serviços compartilham a rede Docker `sd-net` (bridge). Cada integrante execu
 
 Na rede Docker, os serviços utilizam `mosquitto:1883`, `influxdb:8086` e `minio:9000`. O simulador publica eventos no tópico MQTT `sensores/<id>/leituras`. O serviço `sensor-ingestor` assina `sensores/+/leituras`, valida as mensagens e grava a medição `leitura_sensor` no bucket `sensores` do InfluxDB usando o horário original do produtor.
 
-Os volumes nomeados são `mosquitto_data`, `influxdb_data`, `influxdb_config` e `minio_data`. O Compose acrescenta o nome do projeto aos recursos. Leituras futuras serão armazenadas com timestamps UTC; o teste atual utiliza epoch em nanossegundos.
+Os volumes nomeados são `mosquitto_data`, `influxdb_data`, `influxdb_config` e `minio_data`. O Compose acrescenta o nome do projeto aos recursos. As leituras dos sensores são armazenadas com timestamps UTC em nanossegundos; as imagens ficam no bucket privado `fotos` e são referenciadas pelos metadados MQTT.
 
 ## Pré-requisitos
 
@@ -200,6 +201,28 @@ Os testes validam assinatura, expiração, escopos, recusas de token ou cliente 
 
 **Limites:** esse fluxo não autentica pessoas e não protege automaticamente MQTT, MinIO ou InfluxDB. A API protegida atual é uma rota demonstrativa. Para login humano, será necessário um provedor OIDC com Authorization Code + PKCE. A versão local utiliza HTTP restrito a `127.0.0.1`, sem TLS, revogação de tokens, rotação automatizada de chaves ou controle de tentativas. Não deve ser exposta diretamente à internet.
 
+## Etapa 4 — Imagens no MinIO e metadados MQTT
+
+O serviço `camera-producer` gera uma cena sintética JPEG ou lê uma fotografia JPEG/PNG local, envia a imagem para o bucket privado `fotos` e somente após o upload confirmado publica os metadados no tópico `cameras/<camera_id>/capturas` com QoS 1. O evento inclui `event_id`, `camera_id`, horário UTC de captura, `object_key`, bucket, MIME, tamanho em bytes e SHA-256. O horário da captura permitirá relacionar a imagem às leituras do sensor em uma etapa posterior.
+
+**A fonte padrão é simulada e não acessa uma câmera física.** Para usar uma fotografia real, coloque o arquivo em `camera-input/foto.jpg` (diretório ignorado pelo Git), configure `CAMERA_SOURCE=file` no `.env` e recrie o container. O nome e o intervalo da câmera também podem ser ajustados via `CAMERA_ID` e `CAMERA_INTERVAL_SECONDS`.
+
+```powershell
+docker compose up -d --build camera-producer
+docker compose logs -f camera-producer
+docker compose exec mosquitto mosquitto_sub -h localhost -t 'cameras/+/capturas' -v -C 2
+docker compose exec -T camera-producer python -m unittest discover -s tests -v
+python -u scripts/test_camera_e2e.py --persistence
+```
+
+O teste integrado confirma duas imagens JPEG reais armazenadas no MinIO, SHA-256, tamanho e tipo correspondentes aos metadados MQTT, acesso anônimo negado e persistência após reinício do MinIO e reinicialização do bucket. Remove somente os objetos que observou durante sua execução.
+
+**Validação da Etapa 4 (16/11/2026):** oito testes unitários da câmera aprovados; duas imagens JPEG verificadas por SHA-256, tamanho e tipo MIME; acesso anônimo recusado (HTTP 403); persistência comprovada após reinício do MinIO e execução do inicializador idempotente do bucket. Os 25 testes unitários das Etapas 1–3 e as regressões de MQTT, ingestão no InfluxDB e autenticação também passaram.
+
+Para interromper a produção periódica e evitar acúmulo de arquivos no MinIO: `docker compose stop camera-producer`.
+
+**Limitações:** a imagem padrão é sintética; a integração direta com webcam do Windows não foi feita. A publicação MQTT pode ser repetida após falha e objetos sem anúncio podem surgir se o processo encerrar entre upload e publicação. O serviço usa credenciais administrativas do MinIO apenas no ambiente local; uma versão exposta em rede deverá usar credencial restrita de escrita. Leia [services/camera-producer/README.md](services/camera-producer/README.md) para detalhes.
+
 ## Testar buckets, acesso privado e persistência
 
 Com os serviços iniciados:
@@ -237,4 +260,4 @@ Os logs não apresentaram falhas operacionais relevantes. Foram observados o avi
 
 Todas as portas publicadas ficam em `127.0.0.1`. O MQTT mantém a configuração anônima local da Etapa 0A; autenticação e ACLs deverão ser tratadas antes de uso em rede. O bucket `fotos` não permite acesso público. As credenciais administrativas dos bancos servem para configuração local; futuras aplicações deverão receber permissões apropriadas ao seu papel.
 
-Concluído: infraestrutura MQTT, InfluxDB e MinIO; sensor simulado e ingestor MQTT; autenticação local entre serviços com OAuth2 client_credentials e JWT. Pendentes: login de usuários por OIDC, API de correlação, câmera e YOLO/Tesseract. Dashboard, frontend e CI/CD não foram implementados.
+Concluído: infraestrutura MQTT, InfluxDB e MinIO; sensor simulado e ingestor MQTT; autenticação local entre serviços com OAuth2 client_credentials e JWT; produtor de imagens sintéticas ou arquivos JPEG/PNG com upload privado no MinIO e metadados MQTT. Pendentes: captura diretamente de webcam física, login de usuários por OIDC, API de correlação temporal e YOLO/Tesseract. Dashboard, frontend e CI/CD não foram implementados.

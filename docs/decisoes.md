@@ -79,9 +79,20 @@ Não foram identificadas falhas operacionais relevantes na execução validada. 
 - A autenticação de usuários finais exigirá futuramente provedor OIDC com **Authorization Code + PKCE**. Para vários serviços, recomenda-se separar o emissor de tokens do validador usando chaves públicas/JWKS ou provedor externo.
 - Este JWT não substitui o token de API do InfluxDB, a autenticação MQTT nem as credenciais do MinIO. Esses mecanismos serão tratados em suas respectivas camadas.
 
+## Captura e publicação de fotografias — Etapa 4
+
+- O `camera-producer` é um serviço Python 3.11 independente com Pillow, boto3 e paho-mqtt. Ele usa a rede Docker `sd-net` e inicia após Mosquitto saudável e execução bem-sucedida do `minio-init`.
+- A origem padrão é a **cena sintética JPEG 640×360**; uma origem alternativa lê um JPEG/PNG de `camera-input/foto.jpg` montado somente para leitura. O diretório é ignorado pelo Git. A webcam física do Windows não foi acessada nesta etapa.
+- O evento MQTT no tópico `cameras/<camera_id>/capturas` tem `event_id` UUID, `camera_id`, timestamp de captura UTC ISO 8601, bucket, chave S3, tipo MIME, SHA-256, tamanho e origem. A captura e a geração de metadados não utilizam o horário de recebimento, favorecendo correlação futura.
+- A fotografia é armazenada no bucket privado `fotos`, sob `cameras/<camera_id>/<ano>/<mes>/<dia>/<uuid>.<ext>`. O produtor só publica MQTT com QoS 1 **após confirmar o upload S3**. Falhas transitórias geram retentativas com espera crescente, preservando o mesmo evento e chave.
+- O serviço não expõe portas, usa UID 10001, filesystem somente leitura, `no-new-privileges` e montagem de entrada somente para leitura.
+- O produtor utiliza provisoriamente as credenciais administrativas MinIO no ambiente local. Antes de uso externo, criar usuário/política S3 restritos, gerenciar segredos apropriadamente e autenticar o MQTT.
+- Se o processo terminar depois do upload e antes da publicação MQTT, pode restar um objeto sem evento; não existe outbox durável. MQTT QoS 1 não garante exatamente uma vez e eventos repetidos devem ser deduplicados pelo `event_id` no futuro.
+- A etapa não inclui classificação por YOLO, OCR com Tesseract, gravação dos metadados no InfluxDB nem API de correlação. Os testes verificam os bytes reais dos objetos, SHA-256, negação de acesso anônimo e persistência após reinício do MinIO.
+
 ## Evolução prevista
 
-FastAPI está previsto para os microsserviços futuros, com autenticação OAuth2/OIDC a definir. YOLO e Tesseract deverão produzir resultados associados à imagem de origem e ao timestamp de captura. Contratos de mensagens, identificadores e timestamps precisam ser definidos antes dos produtores e consumidores.
+FastAPI já foi adotado no serviço de autenticação entre aplicações; login de pessoas por OIDC e a API de correlação continuam previstos. YOLO e Tesseract deverão produzir resultados associados à imagem de origem e ao timestamp de captura. Contratos de mensagens, identificadores e timestamps precisam ser definidos antes dos produtores e consumidores.
 
 A Etapa 1 acrescenta um produtor de leituras simuladas em Python 3.11 e paho-mqtt 2.1.0, sem acesso direto ao InfluxDB. As mensagens usam UTC na origem (ISO 8601 com milissegundos), identificador único por evento e QoS 1, com reconexão exponencial. O intervalo é contado após a confirmação do envio anterior. A suavização é senoidal com ruído pequeno; números simulados não são medidas físicas reais. A função `ler_sensor()` poderá ser substituída pelo adaptador do sensor real.
 

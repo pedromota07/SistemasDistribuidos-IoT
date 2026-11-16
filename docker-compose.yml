@@ -36,6 +36,35 @@ services:
     networks:
       - sd-net
 
+  camera-producer:
+    build:
+      context: ./services/camera-producer
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Configure MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Configure MINIO_ROOT_PASSWORD}
+      CAMERA_ID: ${CAMERA_ID:-camera-01}
+      CAMERA_SOURCE: ${CAMERA_SOURCE:-simulated}
+      CAMERA_INTERVAL_SECONDS: ${CAMERA_INTERVAL_SECONDS:-15}
+      CAMERA_INPUT_FILE: ${CAMERA_INPUT_FILE:-/input/foto.jpg}
+    volumes:
+      - ./camera-input:/input:ro
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+    networks:
+      - sd-net
+
   sensor-ingestor:
     build:
       context: ./services/sensor-ingestor
