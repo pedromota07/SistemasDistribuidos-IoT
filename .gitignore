@@ -24,6 +24,8 @@ htmlcov/
 Thumbs.db
 
 # Logs, artefatos e volumes locais
+# Fotografias reais de entrada nao devem ser versionadas.
+camera-input/
 *.log
 data/
 volumes/
