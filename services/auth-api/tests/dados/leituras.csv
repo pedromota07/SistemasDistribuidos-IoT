@@ -1,0 +1,14 @@
+#datatype,string,long,dateTime:RFC3339,double,string,string,string
+#group,false,false,false,false,true,true,true
+#default,_result,,,,,,
+,result,table,_time,_value,_field,_measurement,dispositivo
+,,0,2026-01-01T00:00:00Z,23.5,temperature,medidas_teste,estufa-a
+,,0,2026-01-01T00:10:00.000000001Z,,temperature,medidas_teste,estufa-a
+,,1,2026-01-01T00:00:00Z,75,humidity,medidas_teste,estufa-a
+,,2,2026-01-01T00:00:01Z,101325,pressure,medidas_teste,estufa-b
+
+#datatype,string,long,dateTime:RFC3339Nano,long,string,string,string
+#group,false,false,false,false,true,true,true
+#default,_result,,,,,,
+,result,table,_time,_value,_field,_measurement,dispositivo
+,,3,2026-01-01T00:00:00Z,-67,rssi,medidas_teste,estufa-a

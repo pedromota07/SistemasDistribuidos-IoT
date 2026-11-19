@@ -20,7 +20,12 @@ from fastapi.responses import JSONResponse
 from auth_service.banco_dados import obter_repositorio
 from auth_service.usuarios import EntradaLogin, CriacaoUsuario, AlteracaoUsuario, UsuarioPublico, UsuarioDuplicado
 from auth_service.senhas import gerar_hash_senha, verificar_senha, hash_ficticio
-from auth_service.permissoes import obter_usuario_atual, exigir_administrador, nao_autenticado
+from auth_service.permissoes import obter_usuario_atual, exigir_administrador, exigir_consulta_sensores, nao_autenticado
+from auth_service.cliente_influxdb import obter_cliente_leitura, janela_consulta
+from auth_service.consulta_sensores import (
+    FalhaConsulta, IntervaloConsulta, ParametrosConsulta, RespostaSensores, montar_resposta,
+)
+from fastapi import Query
 from auth_service.limitacao import LimiteExcedido, obter_limitador
 from auth_service.tokens import configuracao_usuarios, emitir_token_usuario
 
@@ -46,6 +51,47 @@ app = FastAPI(
     lifespan=lifespan,
 )
 cliente_basico = HTTPBasic(auto_error=False)
+
+
+@app.middleware("http")
+async def registrar_consulta(requisicao: Request, proximo):
+    if requisicao.url.path != "/api/sensores/leituras":
+        return await proximo(requisicao)
+    identificador = str(uuid4())
+    requisicao.state.identificador_consulta = identificador
+    inicio = time.monotonic()
+    resposta = await proximo(requisicao)
+    resposta.headers["X-Identificador-Requisicao"] = identificador
+    resposta.headers["Cache-Control"] = "no-store"
+    logging.getLogger("uvicorn.error").info(
+        "consulta_sensores estado=%s duracao_ms=%.1f identificador=%s",
+        resposta.status_code, (time.monotonic() - inicio) * 1000, identificador,
+    )
+    return resposta
+
+
+@app.exception_handler(FalhaConsulta)
+async def erro_consulta(requisicao: Request, erro: FalhaConsulta):
+    return JSONResponse(status_code=erro.estado_http, content={"detail": {
+        "codigo": erro.codigo,
+        "mensagem": "Reduza o intervalo de consulta." if erro.estado_http == 422 else "Consulta à origem não concluída.",
+        "identificador_requisicao": getattr(requisicao.state, "identificador_consulta", None),
+    }})
+
+
+@app.get("/api/sensores/leituras", response_model=RespostaSensores,
+         summary="Consultar medições por período, exclusivamente em leitura")
+def consultar_leituras(requisicao: Request, parametros: Annotated[ParametrosConsulta, Query()],
+                      usuario=Depends(exigir_consulta_sensores)):
+    if any(len(requisicao.query_params.getlist(nome)) != 1 for nome in ("inicio", "fim")):
+        raise HTTPException(status_code=422, detail="Informe uma única ocorrência de início e fim.")
+    try:
+        intervalo = IntervaloConsulta.criar(parametros.inicio, parametros.fim, janela_consulta())
+    except (ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="Datas ou intervalo inválidos; use fuso explícito e janela permitida.") from None
+    cliente = obter_cliente_leitura()
+    leituras = cliente.consultar_medicoes(intervalo)
+    return montar_resposta(intervalo, leituras, cliente.configuracao, requisicao.state.identificador_consulta)
 
 
 @app.exception_handler(RequestValidationError)

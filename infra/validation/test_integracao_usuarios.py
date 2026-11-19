@@ -93,7 +93,8 @@ class TestIntegracaoUsuarios(unittest.TestCase):
             self.assertEqual(conexao.execute("SELECT marcador FROM infra_validation.probes WHERE identificador=1").fetchone()["marcador"], "preservar-dado-preexistente")
             self.assertEqual(conexao.execute("SELECT count(*) AS total FROM app.migracoes").fetchone()["total"], 1)
         with tempfile.TemporaryDirectory() as diretorio:
-            caminho = Path(diretorio) / "migracao_alterada.sql"
+            # Mesmo número de versão (002), conteúdo diferente: precisa bloquear.
+            caminho = Path(diretorio) / "002_criar_usuarios.sql"
             caminho.write_text("SELECT 1", encoding="utf-8")
             with conectar_banco(migracao=True) as conexao, self.assertRaises(ValueError):
                 aplicar_migracao(conexao, caminho)
@@ -161,12 +162,64 @@ class TestIntegracaoUsuarios(unittest.TestCase):
             dados = conexao.execute("SELECT has_schema_privilege('app','CREATE') AS criar, has_table_privilege('app.usuarios','DELETE') AS excluir, has_table_privilege('app.migracoes','UPDATE') AS migrar").fetchone()
             self.assertTrue(not any(dados.values()))
 
+    def test_consulta_sensores_com_login_real_e_fonte_local_de_teste(self):
+        """Login no PostgreSQL isolado → rota → adaptador real → InfluxDB simulado em loopback."""
+        recebidos = []
+        dados_csv = (Path(__file__).resolve().parents[2] / "services/auth-api/tests/dados/leituras.csv").read_bytes()
+
+        class FonteLocalTeste(BaseHTTPRequestHandler):
+            def do_POST(self):
+                corpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                recebidos.append((self.command, self.path.split("?")[0], corpo["query"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(dados_csv)
+
+            def log_message(self, format, *args):
+                pass
+
+        servidor = ThreadingHTTPServer(("127.0.0.1", 0), FonteLocalTeste)
+        tarefa = Thread(target=servidor.serve_forever, daemon=True)
+        tarefa.start()
+        ambiente_leitura = patch.dict(os.environ, {
+            "URL_INFLUX_LEITURA": "http://127.0.0.1:" + str(servidor.server_port),
+            "ORGANIZACAO_INFLUX_LEITURA": "organizacao_teste", "BUCKET_INFLUX_LEITURA": "bucket_teste",
+            "MEDICAO_INFLUX_LEITURA": "medidas_teste", "TOKEN_INFLUX_LEITURA": secrets.token_hex(32),
+        })
+        ambiente_leitura.start()
+        try:
+            # Fusos distintos: [-03:00 21h, +02:00 02h20) equivale a [00:00Z, 00:20Z).
+            parametros = {"inicio": "2025-12-31T21:00:00-03:00", "fim": "2026-01-01T02:20:00+02:00"}
+            usuario, senha = self.nova_conta()
+            for cabecalho in (self.entrar(usuario["nome_usuario"], senha),
+                              self.entrar("administrador_teste", self.senha_administrador)):
+                resposta = self.cliente.get("/api/sensores/leituras", params=parametros, headers=cabecalho)
+                self.assertEqual(resposta.status_code, 200)
+                dados = resposta.json()
+                self.assertEqual((dados["inicio"], dados["fim"], dados["quantidade"], dados["campos_ausentes"]),
+                                 ("2026-01-01T00:00:00Z", "2026-01-01T00:20:00Z", 5, []))
+                pressao = next(leitura for leitura in dados["leituras"] if leitura["campo"] == "pressure")
+                self.assertEqual((pressao["instante"], pressao["valor"]), ("2026-01-01T00:00:01Z", 101325))
+                self.assertIn(None, [leitura["valor"] for leitura in dados["leituras"]])
+            self.assertEqual(self.cliente.get("/api/sensores/leituras", params=parametros).status_code, 401)
+            self.assertEqual(len(recebidos), 2)
+            for metodo, caminho, consulta in recebidos:
+                self.assertEqual((metodo, caminho), ("POST", "/api/v2/query"))
+                self.assertIn("range(start: 2026-01-01T00:00:00Z, stop: 2026-01-01T00:20:00Z)", consulta)
+        finally:
+            ambiente_leitura.stop()
+            servidor.shutdown()
+            servidor.server_close()
+            tarefa.join(timeout=2)
+
     def test_constraints_de_papel_e_login_no_banco(self):
         for nome_usuario, papel in (("INVALIDO", "cliente"), ("papel_invalido", "superadministrador")):
             with self.assertRaises(psycopg.errors.CheckViolation):
                 with conectar_banco() as conexao:
                     conexao.execute("INSERT INTO app.usuarios(identificador,nome_usuario,senha_hash,papel) VALUES (%s,%s,%s,%s)",
                                     (uuid.uuid4(), nome_usuario, self.administrador["senha_hash"], papel))
+
 
 
 class ResultadoSeguro(unittest.TextTestResult):

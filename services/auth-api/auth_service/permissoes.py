@@ -35,3 +35,9 @@ def exigir_administrador(usuario=Depends(obter_usuario_atual)):
     if usuario["papel"] != "administrador":
         raise HTTPException(status_code=403, detail="Operação exclusiva de administrador.")
     return usuario
+
+
+def exigir_consulta_sensores(usuario=Depends(obter_usuario_atual)):
+    if usuario["papel"] not in ("cliente", "administrador"):
+        raise HTTPException(status_code=403, detail="Papel sem permissão de consulta.")
+    return usuario
