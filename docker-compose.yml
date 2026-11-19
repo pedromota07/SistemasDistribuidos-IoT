@@ -312,6 +312,50 @@ services:
     command: [python, -B, infra/validation/test_integracao_usuarios.py]
 
   # Integração de fotografias: banco PostgreSQL de prova exclusivo e prefixo S3 testes/<uuid>/.
+  analise-imagens:
+    profiles: [infra-v2]
+    build:
+      context: ./services/analise-imagens
+    environment:
+      HOST_BANCO_METADADOS: metadata-db
+      NOME_BANCO_METADADOS: agricultura
+      ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
+      BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
+      VERSAO_PIPELINE_ANALISE: ${VERSAO_PIPELINE_ANALISE:-yolov8s-coco-tesseract-v1}
+      LIMIAR_CONFIANCA_YOLO: ${LIMIAR_CONFIANCA_YOLO:-0.35}
+      TAMANHO_INFERENCIA_YOLO: ${TAMANHO_INFERENCIA_YOLO:-640}
+      CLASSES_INTERESSE: ${CLASSES_INTERESSE:-cup,vase,potted plant}
+      IDIOMAS_OCR: ${IDIOMAS_OCR:-por+eng}
+      TEMPO_LIMITE_OCR_SEGUNDOS: ${TEMPO_LIMITE_OCR_SEGUNDOS:-20}
+      LIMIAR_CONFIANCA_OCR: ${LIMIAR_CONFIANCA_OCR:-60}
+      MAXIMO_REGIOES_OCR: ${MAXIMO_REGIOES_OCR:-10}
+      DURACAO_RESERVA_SEGUNDOS: ${DURACAO_RESERVA_SEGUNDOS:-300}
+      MAXIMO_TENTATIVAS_ANALISE: ${MAXIMO_TENTATIVAS_ANALISE:-3}
+      THREADS_INFERENCIA: ${THREADS_INFERENCIA:-2}
+      AWS_EC2_METADATA_DISABLED: "true"
+    secrets: [metadata_worker_password, seaweed_leitura_fotografias]
+    depends_on:
+      metadata-db:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/worker-vivo') < 120 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 256
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 60s
+    restart: unless-stopped
+    networks: [infra-v2-net]
+
+  # Integração da análise: banco de prova exclusivo, prefixo S3 testes/<uuid>/, sem exclusões.
 
 secrets:
   metadata_worker_password:

@@ -33,6 +33,7 @@ from auth_service.fotografias import (
     FalhaFotografia, FotografiaPublica, MENSAGENS, ler_fotografia_multipart,
 )
 from auth_service.servico_fotografias import obter_servico_fotografias
+from auth_service.consulta_analises import AnalisePublica, obter_repositorio_analises
 import base64
 from auth_service.limitacao import LimiteExcedido, obter_limitador
 from auth_service.tokens import configuracao_usuarios, emitir_token_usuario
@@ -124,6 +125,16 @@ async def enviar_fotografia(
          summary="Consultar metadados de uma fotografia")
 def consultar_fotografia(foto_id: UUID, usuario=Depends(exigir_consulta_fotografias)):
     return FotografiaPublica.de_registro(obter_servico_fotografias().obter(foto_id))
+
+
+@app.get("/api/fotografias/{foto_id}/analise", response_model=AnalisePublica,
+         summary="Consultar estado e resultado da análise (YOLOv8 + Tesseract) já persistidos")
+def consultar_analise(foto_id: UUID, usuario=Depends(exigir_consulta_fotografias)):
+    # Somente leitura do PostgreSQL: nenhuma inferência é disparada por esta rota.
+    analise = obter_repositorio_analises().obter(foto_id)
+    if analise is None:
+        raise FalhaFotografia("fotografia_inexistente", 404)
+    return analise
 
 
 @app.get("/api/fotografias/{foto_id}/arquivo", summary="Baixar os bytes originais da fotografia",

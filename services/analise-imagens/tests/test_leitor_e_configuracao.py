@@ -1,0 +1,92 @@
+"""Leitor S3 somente leitura e recusa de credenciais de escrita/administração no worker."""
+import hashlib
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from botocore.exceptions import ClientError, EndpointConnectionError
+
+from analise_imagens.configuracao import (
+    ConfiguracaoInvalida, ConfiguracaoWorker, conferir_segredos, credencial_leitura,
+)
+from analise_imagens.falhas import FalhaPermanente, FalhaTransitoria
+from analise_imagens.leitor_fotografias import LeitorFotografias
+
+
+def erro_s3(codigo):
+    return ClientError({"Error": {"Code": str(codigo)}, "ResponseMetadata": {"HTTPStatusCode": codigo}}, "GetObject")
+
+
+class ClienteFalso:
+    def __init__(self, conteudo=b"original", falha=None):
+        self.conteudo, self.falha, self.chamadas = conteudo, falha, []
+
+    def get_object(self, Bucket, Key):
+        self.chamadas.append(("get_object", Key))
+        if self.falha:
+            raise self.falha
+        return {"Body": BytesIO(self.conteudo)}
+
+
+FOTO = {"chave_objeto": "originais/u/f.jpg", "tamanho_bytes": 8, "sha256": hashlib.sha256(b"original").hexdigest()}
+
+
+class TestLeitorFotografias(unittest.TestCase):
+    def test_le_e_confere_hash(self):
+        cliente = ClienteFalso()
+        self.assertEqual(LeitorFotografias(cliente, "fotos-dev").ler(FOTO), b"original")
+        self.assertEqual(cliente.chamadas, [("get_object", "originais/u/f.jpg")])
+
+    def test_ausente_adulterado_e_tamanho_divergente_sao_permanentes(self):
+        for cliente, codigo in ((ClienteFalso(falha=erro_s3(404)), "objeto_ausente"),
+                                (ClienteFalso(b"adulter"), "objeto_divergente"),
+                                (ClienteFalso(b"original-maior"), "objeto_divergente"),
+                                (ClienteFalso(falha=erro_s3(403)), "acesso_objeto_negado")):
+            with self.assertRaises(FalhaPermanente) as contexto:
+                LeitorFotografias(cliente, "fotos-dev").ler(FOTO)
+            self.assertEqual(contexto.exception.codigo, codigo)
+
+    def test_indisponibilidade_e_transitoria(self):
+        for falha in (erro_s3(503), EndpointConnectionError(endpoint_url="http://seaweedfs:8333")):
+            with self.assertRaises(FalhaTransitoria):
+                LeitorFotografias(ClienteFalso(falha=falha), "fotos-dev").ler(FOTO)
+
+    def test_sem_metodos_de_escrita_ou_exclusao(self):
+        for nome in ("gravar", "escrever", "excluir", "apagar", "put_object", "delete_object", "remover"):
+            self.assertFalse(hasattr(LeitorFotografias, nome))
+
+
+class TestConfiguracaoWorker(unittest.TestCase):
+    def test_recusa_segredo_de_escrita_ou_administracao(self):
+        with tempfile.TemporaryDirectory() as diretorio:
+            proibido = Path(diretorio) / "seaweed_escrita_fotografias"
+            conferir_segredos((proibido,))
+            proibido.write_text("{}")
+            with self.assertRaises(ConfiguracaoInvalida):
+                conferir_segredos((proibido,))
+
+    def test_credencial_de_leitura_validada(self):
+        with tempfile.TemporaryDirectory() as diretorio:
+            caminho = Path(diretorio) / "leitura.json"
+            caminho.write_text(json.dumps({"accessKey": "a" * 20, "secretKey": "b" * 40}))
+            self.assertEqual(credencial_leitura(caminho), ("a" * 20, "b" * 40))
+            caminho.write_text("{}")
+            with self.assertRaises(ConfiguracaoInvalida):
+                credencial_leitura(caminho)
+
+    def test_parametros_invalidos_recusados(self):
+        for nome, valor in (("LIMIAR_CONFIANCA_YOLO", "1.5"), ("TAMANHO_INFERENCIA_YOLO", "99999"),
+                            ("IDIOMAS_OCR", "por;rm -rf"), ("VERSAO_PIPELINE_ANALISE", "../x"),
+                            ("CLASSES_INTERESSE", "cup,DROP TABLE"), ("MAXIMO_TENTATIVAS_ANALISE", "0")):
+            with patch.dict(os.environ, {nome: valor}), self.assertRaises(ConfiguracaoInvalida):
+                ConfiguracaoWorker.ambiente()
+
+    def test_padroes_e_identificador_unico_por_processo(self):
+        primeira, segunda = ConfiguracaoWorker.ambiente(), ConfiguracaoWorker.ambiente()
+        self.assertEqual(primeira.classes_interesse, ("cup", "vase", "potted plant"))
+        self.assertEqual((primeira.idiomas_ocr, primeira.limiar_confianca, primeira.tamanho_inferencia), ("por+eng", 0.35, 640))
+        self.assertNotEqual(primeira.dono, segunda.dono)
