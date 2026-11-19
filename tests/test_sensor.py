@@ -6,9 +6,12 @@ import math
 import sys
 import unittest
 import uuid
+import json
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sensor-simulator"))
 from app.sensor import SensorConfig, SensorSimulado, construir_evento
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sensor-ingestor"))
+from ingestion.contract import validar_evento
 
 
 class RuidoNulo:
@@ -17,6 +20,27 @@ class RuidoNulo:
 
 
 class TestSensor(unittest.TestCase):
+    def test_limites_produtor_compativeis_com_ingestor(self):
+        for config in (SensorConfig("sensor-01", "temperatura", "C"),
+                       SensorConfig("s" * 64, "t" * 32, "u" * 32),
+                       SensorConfig("sensor_02", "umidade-relativa", "%")):
+            event = construir_evento(config, 23.4)
+            reading = validar_evento(f"sensores/{config.sensor_id}/leituras", json.dumps(event).encode())
+            self.assertEqual(reading.sensor_id, config.sensor_id)
+
+    def test_rejeita_id_incompativel_na_origem(self):
+        for value in ("", "s" * 65, "sensor/01", "sensor 01"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SensorConfig(value, "temperatura", "C")
+
+    def test_rejeita_tipo_unidade_incompativeis_na_origem(self):
+        for value in ("", "t" * 33, "temperatura ambiente", "a,b", "°C"):
+            for field in ("tipo", "unidade"):
+                args = dict(sensor_id="sensor-01", tipo="temperatura", unidade="C")
+                args[field] = value
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    SensorConfig(**args)
+
     def setUp(self):
         self.config = SensorConfig("sensor-01", "temperatura", "C", 23.4, 1.5, 0.05)
 

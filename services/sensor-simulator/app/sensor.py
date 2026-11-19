@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import math
 import random
+import re
 import time
 import uuid
 
@@ -16,6 +17,14 @@ class SensorConfig:
     valor_base: float = 23.4
     amplitude: float = 1.5
     ruido: float = 0.05
+
+    def __post_init__(self):
+        # Mesmos limites de ingestion/contract.py, sem alterar eventos validos.
+        if not isinstance(self.sensor_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", self.sensor_id):
+            raise ValueError("sensor_id fora do contrato de ingestao.")
+        for value in (self.tipo, self.unidade):
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.%/-]{1,32}", value):
+                raise ValueError("tipo/unidade fora do contrato de ingestao.")
 
 
 class SensorSimulado:
