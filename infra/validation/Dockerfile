@@ -9,6 +9,6 @@ RUN pip install --no-cache-dir -c /requirements/constraints.txt -r /requirements
 COPY services ./services
 COPY tests ./tests
 COPY scripts ./scripts
-COPY infra/validation/test_integracao_usuarios.py ./infra/validation/test_integracao_usuarios.py
+COPY infra/validation/test_integracao_usuarios.py infra/validation/test_integracao_fotografias.py infra/validation/test_integracao_analises.py ./infra/validation/
 USER 10001:10001
 CMD ["python", "-B", "scripts/executar_testes_unitarios.py"]

@@ -312,6 +312,28 @@ services:
     command: [python, -B, infra/validation/test_integracao_usuarios.py]
 
   # Integração de fotografias: banco PostgreSQL de prova exclusivo e prefixo S3 testes/<uuid>/.
+  validacao-fotografias:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: infra/validation/Dockerfile
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      HOST_BANCO_METADADOS: metadata-db
+      ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
+      BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
+      AWS_EC2_METADATA_DISABLED: "true"
+    secrets: [metadata_admin_password, metadata_app_password, seaweed_escrita_fotografias, seaweed_leitura_fotografias]
+    volumes:
+      - ./infra/postgres/migracoes:/migracoes:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    networks: [infra-v2-net]
+    command: [python, -B, infra/validation/test_integracao_fotografias.py]
+
+  # Worker de análise (YOLOv8 + Tesseract): processo separado da API, sem internet,
+  # S3 somente leitura (reader) e papel PostgreSQL próprio (metadata_worker).
   analise-imagens:
     profiles: [infra-v2]
     build:
@@ -356,6 +378,26 @@ services:
     networks: [infra-v2-net]
 
   # Integração da análise: banco de prova exclusivo, prefixo S3 testes/<uuid>/, sem exclusões.
+  validacao-analises:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: infra/validation/Dockerfile
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      HOST_BANCO_METADADOS: metadata-db
+      ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
+      BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
+      AWS_EC2_METADATA_DISABLED: "true"
+    secrets: [metadata_admin_password, metadata_app_password, metadata_worker_password,
+              seaweed_escrita_fotografias, seaweed_leitura_fotografias]
+    volumes:
+      - ./infra/postgres/migracoes:/migracoes:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    networks: [infra-v2-net]
+    command: [python, -B, infra/validation/test_integracao_analises.py]
 
 secrets:
   metadata_worker_password:
