@@ -1,0 +1,52 @@
+"""Configuracao segura testada apenas em diretorios temporarios proprios."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from inicializar_ambiente_local import prepare, parse_env, s3_config, SECRET_KEYS
+
+
+class TestConfiguracaoInfra(unittest.TestCase):
+    def test_preserva_credenciais_e_reexecucao(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = root / ".env"
+            env.write_text("LEGADO=preservar\n", encoding="utf-8")
+            prepare(root)
+            before = env.read_bytes()
+            files = {p.name: p.read_bytes() for p in (root / ".secrets").iterdir()}
+            prepare(root)
+            self.assertEqual(before, env.read_bytes())
+            self.assertEqual(files, {p.name: p.read_bytes() for p in (root / ".secrets").iterdir()})
+            values = parse_env(env.read_text(encoding="utf-8"))
+            self.assertEqual(values["LEGADO"], "preservar")
+            self.assertTrue(all(len(values[k]) == 64 for k in SECRET_KEYS))
+
+    def test_conflito_nao_sobrescreve_arquivo_ou_env(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = root / ".env"
+            env.write_text("LEGADO=preservar\n", encoding="utf-8")
+            (root / ".secrets").mkdir()
+            secret = root / ".secrets" / "metadata-app-password"
+            secret.write_text("existente", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                prepare(root)
+            self.assertEqual(env.read_text(), "LEGADO=preservar\n")
+            self.assertEqual(secret.read_text(), "existente")
+
+    def test_s3_separa_admin_escritor_leitor_sem_anonimo(self):
+        config = s3_config({k: "a" * 64 for k in SECRET_KEYS})
+        roles = {i["name"]: i["actions"] for i in config["identities"]}
+        self.assertNotIn("anonymous", roles)
+        self.assertEqual(roles["uploader"], ["Write:fotos-dev"])
+        self.assertEqual(roles["reader"], ["Read:fotos-dev"])
+        self.assertTrue(all(":" in action for actions in roles.values() for action in actions))
+
+    def test_rejeita_env_duplicado_ou_malformado(self):
+        for text in ("A=1\nA=2", "sem delimitador"):
+            with self.assertRaises(ValueError):
+                parse_env(text)

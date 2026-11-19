@@ -229,6 +229,21 @@ services:
     restart: unless-stopped
     networks: [infra-v2-net]
 
+  infra-validation:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: infra/validation/Dockerfile
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      AWS_EC2_METADATA_DISABLED: "true"
+    secrets: [seaweed_s3, metadata_app_password]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    networks: [infra-v2-net]
+    command: [python, -B, scripts/executar_testes_unitarios.py]
+
 
 secrets:
   segredo_jwt_usuarios:
