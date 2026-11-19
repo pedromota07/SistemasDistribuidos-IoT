@@ -1,5 +1,28 @@
 # Decisões de arquitetura
 
+## Autenticação humana implementada — 19/11/2026
+
+- Evoluímos a FastAPI existente, sem criar outro autenticador. Pessoas possuem UUID e papel persistidos em `app.usuarios`; o `client_credentials` legado continua exclusivo de aplicações.
+- bcrypt custo 12 e limite explícito de 72 bytes UTF-8, sem truncamento. Login normalizado com unicidade no banco, sem cadastro público; primeiro administrador somente por comando local interativo sem senha padrão.
+- JWT humano usa chave, audiência e tipo próprios. Tokens de serviço agora exigem `tipo=servico`, requerendo reemissão dos anteriores. A validação humana consulta conta ativa, versão e papel atuais no PostgreSQL; isso revoga permissões em novas requisições e cria dependência síncrona do banco.
+- Gatilho incrementa a versão ao mudar papel/estado/hash; reativação não restaura tokens anteriores. Não há logout individual nem refresh token.
+- Migração explícita transacional com checksum, em vez de depender de initdb em volume vazio. API usa `metadata_app`; senha administrativa fica somente nos comandos de migração/integração.
+- API e banco pertencem ao perfil `infra-v2`; API conecta as duas redes existentes, banco continua privado. Limite por IP em memória e desativação de confiança automática em proxy atendem somente ao ambiente local atual.
+- Foram aprovados 59 testes unitários e oito integrações PostgreSQL. Contas de teste ficam em banco separado, preservado; não há usuário padrão na base de uso.
+
+Contratos, comandos, arquivos, resultados e limitações: [autenticação](autenticacao.md).
+As decisões abaixo são registros históricos. Propostas antigas de OIDC não descrevem
+o login local implementado nesta entrega; OIDC pode ser avaliado em implantação futura.
+
+## Atualização — Etapa 2 da arquitetura final (18/11/2026)
+
+Foi adotada a [ADR 0001](adr/0001-infraestrutura.md): SeaweedFS S3 privado e
+PostgreSQL em perfil/rede/volumes separados do legado. A câmera continua usando
+MinIO. A arquitetura futura e os contratos estão em [arquitetura-alvo](arquitetura_alvo.md)
+e [contratos](contratos.md); funcionalidades de negócio ainda são propostas.
+Os resultados atuais constam no [relatório da Etapa 2](relatorio_infraestrutura.md).
+As seções seguintes preservam decisões e validações históricas, com numeração anterior.
+
 ## Infraestrutura local
 
 - Docker Compose com rede bridge compartilhada `sd-net` e volumes nomeados. Não há dependência de instalação local dos bancos.

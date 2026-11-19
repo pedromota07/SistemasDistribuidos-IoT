@@ -1,5 +1,275 @@
 # Sistema Distribuído de Monitoramento IoT
 
+## Estado atual — análise de imagens com YOLOv8 e Tesseract (Etapa 6, 19/11/2026)
+
+Cada foto confirmada no SeaweedFS gera, **na mesma transação PostgreSQL**, uma tarefa de
+análise. O worker separado `analise-imagens` (CPU, sem internet, S3 somente leitura) reclama
+tarefas com reserva e expiração, confere o hash do original, executa **YOLOv8s** (classes COCO
+`cup`, `vase`, `potted plant`) e, quando há detecção, **Tesseract** (`por+eng`). Os resultados
+ficam em `app.resultados_analise`/`app.deteccoes_analise` e são lidos por
+`GET /api/fotografias/{foto_id}/analise`, sem disparar inferência. O upload não espera a IA.
+
+- [Análise de imagens: fluxo, modelo, lease, configuração e segurança](docs/analise_imagens.md).
+- [Relatório de execução da Etapa 6](docs/relatorio_analise_imagens.md).
+
+Testes: **161 unitários** (23 raiz, 94 `auth-api`, 8 câmera, 36 worker) e **30 de integração**
+(9 autenticação/sensores, 9 fotografias, 12 análise), mais inferência **real** de YOLOv8 e
+Tesseract persistida e consultada pela API.
+
+```powershell
+python -B scripts/inicializar_ambiente_local.py                      # gera .secrets/metadata-worker-password
+docker compose --profile tools build migracao-usuarios
+docker compose --profile tools run --rm --no-deps migracao-usuarios  # aplica 004 e define a senha do worker
+docker compose --profile infra-v2 up -d --build --wait metadata-db seaweedfs auth-api analise-imagens
+python -B scripts/validar_analises.py                                # integração + worker real (amostras em .local/amostras-analise)
+```
+
+A imagem do worker tem cerca de 2,7 GB (PyTorch CPU) e o primeiro build demora alguns minutos.
+O worker usa até 2 GiB de memória (`mem_limit`).
+
+## Etapa 5 — fotografias originais com EXIF (19/11/2026)
+
+A API recebe fotografias JPEG/PNG originais de **administradores** autenticados,
+guarda os bytes inalterados no **SeaweedFS** (bucket privado `fotos-dev`) e os
+metadados no **PostgreSQL** (`app.fotografias`), vinculados por `foto_id`, chave,
+tamanho e SHA-256. O horário de captura vem do EXIF (`DateTimeOriginal` e
+`OffsetTimeOriginal`); sem fuso, nada é presumido, e a hora de envio fica em campo
+separado. Clientes e administradores consultam metadados e baixam o original pela
+API, sem acesso S3 direto. YOLO/OCR **não** foram implementados.
+
+- [Fotografias: rotas, validação, EXIF, consistência, configuração](docs/fotografias.md).
+- [Relatório de execução da Etapa 5](docs/relatorio_fotografias.md).
+
+Testes aprovados: **121 unitários** (23 raiz, 90 `auth-api`, 8 câmera) e **18 de
+integração** (9 autenticação/sensores + 9 fotografias com PostgreSQL e SeaweedFS
+reais), mais conferência de linha e objeto após reiniciar `metadata-db` e `seaweedfs`.
+
+```powershell
+# Gera os secrets da API (uploader/reader) sem sobrescrever os existentes
+python -B scripts/inicializar_ambiente_local.py
+# Aplica migrações pendentes (002 já existente, 003 fotografias) com a conta de migração
+docker compose --profile tools build migracao-usuarios
+docker compose --profile tools run --rm --no-deps migracao-usuarios
+# Recria somente a API
+docker compose --profile infra-v2 up -d --build --no-deps auth-api
+# Testes: unidades, integração de fotografias (opcional: --reinicio) e regressão
+docker compose --profile tools build infra-validation validacao-fotografias validacao-usuarios
+docker compose --profile tools run --rm --no-deps infra-validation
+python -B scripts/validar_fotografias.py
+python -B scripts/validar_autenticacao.py
+```
+
+Exemplo (o `$token` vem do login de um administrador, como na seção da Etapa 4):
+
+```powershell
+curl.exe -s -X POST http://127.0.0.1:8000/api/fotografias -H "Authorization: Bearer $token" -F "arquivo=@foto.jpg;type=image/jpeg"
+curl.exe -s -H "Authorization: Bearer $token" -o original.jpg "http://127.0.0.1:8000/api/fotografias/<foto_id>/arquivo"
+```
+
+## Etapa 4 — consulta de sensores somente leitura (19/11/2026)
+
+A API existente oferece `GET /api/sensores/leituras?inicio=<RFC3339>&fim=<RFC3339>`
+para pessoas autenticadas com papel `cliente` ou `administrador`. A rota consulta o
+InfluxDB do professor **apenas** por `POST /api/v2/query`, com Flux montado pelo
+servidor, intervalo `[inicio,fim)` em UTC (máximo padrão de 7 dias) e teto de
+leituras. Cada leitura mantém instante, campo, valor (`null` se vazio) e tags.
+
+- [Consulta de sensores: fluxo, contrato, configuração, testes e limitações](docs/consulta_sensores.md).
+- [Relatório de execução da Etapa 4: evidências, testes, riscos e critérios](docs/relatorio_consulta_sensores.md).
+
+**Conexão real: pendente de URL/organização/bucket/measurement/token read-only/rede.**
+Sem essas variáveis no `.env` (`*_INFLUX_LEITURA`), a rota responde 503 e o login
+continua funcionando. A validação usou fixture CSV e servidor HTTP local de teste.
+
+Testes aprovados: **86 unitários** (22 raiz, 56 `auth-api`, 8 câmera) e **9 de
+integração** com PostgreSQL isolado, incluindo login real → consulta → fonte local.
+
+```powershell
+# Suítes unitárias com dependências fixadas (sem acessar a VPS)
+docker compose --profile tools build infra-validation
+docker compose --profile tools run --rm --no-deps infra-validation
+# Integração em banco PostgreSQL de prova separado
+docker compose --profile tools build validacao-usuarios
+python -B scripts/validar_autenticacao.py
+# Recriar somente a API após alterar código ou .env
+docker compose --profile infra-v2 up -d --build --no-deps auth-api
+```
+
+Exemplo de consumo (o token é obtido no login e nunca deve ser versionado):
+
+```powershell
+$credencial = Get-Credential -Message 'Login da API'
+$corpo = @{ nome_usuario = $credencial.UserName; senha = $credencial.GetNetworkCredential().Password } | ConvertTo-Json
+$token = (Invoke-RestMethod -Method Post http://127.0.0.1:8000/autenticacao/entrar -ContentType 'application/json' -Body $corpo).access_token
+$parametros = 'inicio=2026-01-01T00:00:00-03:00&fim=2026-01-02T00:00:00-03:00'
+Invoke-RestMethod "http://127.0.0.1:8000/api/sensores/leituras?$parametros" -Headers @{ Authorization = "Bearer $token" }
+```
+
+```bash
+# Equivalente com curl; TOKEN vem do login, nunca de arquivo versionado.
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8000/api/sensores/leituras?inicio=2026-01-01T03:00:00Z&fim=2026-01-02T03:00:00Z"
+```
+
+## Etapa 3 — autenticação humana (18–19/11/2026)
+
+A API existente agora autentica pessoas com os papéis `cliente` e `administrador`,
+usa bcrypt e persiste contas no PostgreSQL. O OAuth2 de aplicações permanece
+separado. As rotas humanas são `/autenticacao/entrar`, `/usuarios/eu`, `/usuarios`
+e `/usuarios/{identificador}`. JWT humano e de serviço não são intercambiáveis.
+
+- [Autenticação: fluxo, contratos, migração, testes e limitações](docs/autenticacao.md).
+- [Contratos implementados e propostas futuras](docs/contratos.md).
+- [Arquitetura atual e evolução planejada](docs/arquitetura_alvo.md).
+
+Foram aprovados **59 testes unitários e 8 de integração com PostgreSQL real**,
+incluindo as 40 unidades anteriores. A migração foi aplicada à base local existente
+e reexecutada com segurança. A API responde em `http://127.0.0.1:8000`; a base de
+uso está sem usuários, aguardando o cadastro interativo do primeiro administrador.
+As contas sintéticas estão somente no banco isolado de teste, mantido como prova.
+
+No PowerShell, na raiz, após a preparação e migração descritas no documento:
+
+```powershell
+# Operador escolhe login/senha; senha sem eco, sem argumento ou valor padrão.
+python -B scripts/criar_administrador.py
+# Testes: mantêm os contêineres encerrados e criam um banco de prova separado.
+$nomeTeste = 'testes-autenticacao-' + [guid]::NewGuid().ToString('N')
+docker compose --profile tools run --no-deps --name $nomeTeste infra-validation
+python -B scripts/validar_autenticacao.py
+docker compose --profile infra-v2 --profile tools config --quiet
+Invoke-RestMethod http://127.0.0.1:8000/health
+```
+
+`auth-api` agora pertence ao perfil `infra-v2` e depende do PostgreSQL.
+Tokens legados emitidos antes da inclusão de `tipo=servico` devem ser emitidos
+novamente. O novo segredo é `SEGREDO_JWT_USUARIOS`; o inicializador preserva os
+valores anteriores. Não há conta administrativa ou senha predefinida.
+
+Consulta ao professor, upload HTTP, EXIF, YOLO/Tesseract, consulta integrada,
+Nginx e painel continuam futuros. Não foram feitos commit, merge ou push.
+As seções a seguir são registros anteriores; os comandos atuais de autenticação,
+build e migração estão em [docs/autenticacao.md](docs/autenticacao.md).
+
+## Histórico da Etapa 2 — arquitetura e infraestrutura reproduzível (18/11/2026)
+
+Esta seção descreve a etapa solicitada após o diagnóstico local. As seções antigas
+“Etapas 0B–4” abaixo são o histórico anterior do repositório, com outra numeração.
+Não execute os E2E antigos para validar esta etapa: eles podem escrever/excluir
+dados ou reiniciar serviços legados.
+
+- [Arquitetura-alvo e fronteiras](docs/arquitetura_alvo.md).
+- [Contratos propostos para etapas 3–7](docs/contratos.md).
+- [Decisão PostgreSQL/SeaweedFS e limites](docs/adr/0001-infraestrutura.md).
+- [Relatório e resultados reais da Etapa 2](docs/relatorio_infraestrutura.md).
+
+Foram adicionados SeaweedFS privado via S3 e PostgreSQL, opt-in no perfil
+`infra-v2`, com rede interna e volumes próprios. MinIO e sua configuração continuam
+preservados; a câmera ainda usa MinIO. Na conclusão da Etapa 2, login humano, upload HTTP, EXIF,
+YOLOv8/Tesseract, leitor remoto, consulta temporal e Nginx não foram implementados.
+
+### Preparar sem mostrar segredos
+
+Abra o Docker Desktop e aguarde o Engine. No PowerShell, na raiz:
+
+```powershell
+git status --short --branch
+docker context ls
+docker info --format '{{.ServerVersion}}'
+python -B scripts/inicializar_ambiente_local.py
+git check-ignore .env .secrets/seaweed-s3.json
+docker compose --profile infra-v2 --profile tools config --quiet
+```
+
+O gerador inspecionado cria `.env` somente se não existir; acrescenta variáveis
+novas sem trocar valores existentes e cria `.secrets/` em arquivos exclusivos.
+Reexecução idêntica preserva os arquivos. Divergência entre `.env` e segredo já
+materializado interrompe a operação; não é mecanismo automático de rotação.
+Os scripts de inicialização PostgreSQL também não redefinem contas em volume existente.
+
+Variáveis novas exigidas pelo gerador (somente nomes):
+`METADATA_ADMIN_PASSWORD`, `METADATA_APP_PASSWORD`,
+`SEAWEED_ADMIN_ACCESS_KEY`, `SEAWEED_ADMIN_SECRET_KEY`,
+`SEAWEED_UPLOAD_ACCESS_KEY`, `SEAWEED_UPLOAD_SECRET_KEY`,
+`SEAWEED_READ_ACCESS_KEY`, `SEAWEED_READ_SECRET_KEY`.
+As variáveis legadas continuam necessárias para interpolar o Compose completo:
+`INFLUXDB_USERNAME`, `INFLUXDB_PASSWORD`, `INFLUXDB_ADMIN_TOKEN`, `INFLUXDB_ORG`,
+`MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`,
+`AUTH_JWT_SECRET`, `AUTH_ISSUER`, `AUTH_AUDIENCE`.
+
+Não imprimir `.env`, `.secrets`, tokens, `docker inspect` completo nem
+`docker compose config` sem `--quiet`. `.gitignore` e `.dockerignore` excluem os
+segredos. O diretório deste projeto pode ser sincronizado pelo OneDrive; essas
+exclusões de Git/Docker não desabilitam sincronização ou backups do usuário.
+
+### Subir somente a infraestrutura nova
+
+Antes de criar recursos, inventarie o estado. Os comandos abaixo acrescentam
+somente os serviços nomeados, a rede `infra-v2-net` e os volumes
+`seaweedfs_v2_data`/`metadata_v2_data`, prefixados pelo projeto Compose.
+
+```powershell
+docker ps -a --format '{{.Names}} | {{.Status}}'
+docker volume ls --format '{{.Name}}'
+docker compose --profile infra-v2 up -d --no-deps --no-recreate seaweedfs metadata-db
+docker compose --profile infra-v2 ps -a
+docker compose --profile tools build infra-validation
+```
+
+`--no-recreate` preserva contêineres existentes. Se a configuração mudar, não
+force recriação: planeje a aplicação dessa mudança preservando dados. Não rode
+`up` sem nomes, `down -v`, prune ou comandos de limpeza. Não monte o volume MinIO
+nos serviços novos. O banco PostgreSQL não publica porta; o endpoint S3 testado
+é `http://seaweedfs:8333` na rede interna. O vínculo loopback declarado para 8333
+não foi publicado efetivamente por este Docker Engine na rede `internal`;
+portanto os testes não dependem de acesso pelo host/navegador.
+
+### Testes reproduzíveis sem exclusões
+
+As unidades executam em Python 3.11, com as versões de auth/câmera e psycopg
+declaradas nos arquivos de requisitos. As 28 dependências resolvidas, inclusive
+transitivas, estão fixadas em `infra/validation/constraints.txt` para o runner;
+o build também executa `pip check`. Não instalam pacotes no Python do host.
+O contêiner é mantido após o teste, sem `--rm`; um nome único evita conflitos:
+
+```powershell
+$testeNome = 'etapa02-unit-' + [guid]::NewGuid().ToString('N')
+docker compose --profile tools run --no-deps --name $testeNome infra-validation
+```
+
+O runner separa raiz, auth e câmera. Para o teste de armazenamento, revise antes
+`scripts/validar_infraestrutura.py` e `scripts/testar_armazenamento.py`. Ele grava um PNG
+sintético de 8×8 e uma linha SQL com UUID próprio. Não exclui dados nem contêineres.
+
+```powershell
+# Grava/le sem reiniciar:
+python -B scripts/validar_infraestrutura.py
+
+# Tambem testa persistencia: SOMENTE os dois servicos novos, apos verificar isolamento:
+python -B scripts/validar_infraestrutura.py --restart-isolated
+```
+
+Antes do reinício, o validador confirma labels de desenvolvimento, nomes dos
+volumes, rede exclusiva e ausência de montagem desses volumes por outros
+contêineres. Recusa continuar se a verificação falhar. Após reinício, confere os
+mesmos IDs de contêiner/volume, bytes, hash, metadados, privacidade e registro SQL.
+O modo sem reinício registra persistência como `not_executed`; não equivale ao
+teste completo. Evidências sem segredos ficam em `.local/etapa02-<uuid>.json`.
+Objetos, linhas e contêineres de teste permanecem identificados; não há limpeza automática.
+
+### Diagnosticar Docker com segurança
+
+Na auditoria inicial, o sandbox não acessava `~/.docker/config.json` e caía no
+pipe padrão. Fora dele, o contexto real era `desktop-linux`, mas o Desktop estava
+parado. Iniciar o Docker Desktop recuperou o Engine sem mudar permissões. Se o
+problema voltar, confira processo/GUI, contexto e `docker info` num PowerShell
+normal. Não copie credenciais para o repositório nem use alterações amplas de ACL.
+Não use reset de fábrica, remoção de VHD/volumes ou reinstalação como diagnóstico.
+Iniciar o daemon pode retomar contêineres com política automática: inventarie antes
+de iniciar novos serviços. Nenhuma operação desta etapa deve acessar a VPS do professor.
+
+---
+
 Projeto acadêmico colaborativo para integrar leituras de sensores, fotografias e resultados de análise por horário. O broker MQTT, o simulador, a ingestão no InfluxDB, o armazenamento de objetos, a API local de autenticação OAuth2/JWT e um produtor de imagens com metadados MQTT estão implementados. A integração com webcam física, a API de correlação e a visão computacional permanecem como etapas futuras.
 
 ## Arquitetura atual
