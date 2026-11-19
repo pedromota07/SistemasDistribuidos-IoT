@@ -85,6 +85,7 @@ services:
       - sd-net
 
   auth-api:
+    profiles: [infra-v2]
     build:
       context: ./services/auth-api
     ports:
@@ -95,21 +96,11 @@ services:
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Configure AUTH_JWT_SECRET}
       AUTH_ISSUER: ${AUTH_ISSUER:?Configure AUTH_ISSUER}
       AUTH_AUDIENCE: ${AUTH_AUDIENCE:?Configure AUTH_AUDIENCE}
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()"]
-      interval: 15s
-      timeout: 5s
-      start_period: 20s
-      retries: 5
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp
-    restart: unless-stopped
-    networks:
-      - sd-net
-
+      HOST_BANCO_METADADOS: metadata-db
+      NOME_BANCO_METADADOS: agricultura
+      EMISSOR_JWT_USUARIOS: sd-iot-usuarios
+      AUDIENCIA_JWT_USUARIOS: sd-iot-pessoas
+      TEMPO_EXPIRACAO_TOKEN_MINUTOS: "15"
   influxdb:
     image: influxdb:2.7.12
     ports:
@@ -243,6 +234,22 @@ services:
     security_opt: [no-new-privileges:true]
     networks: [infra-v2-net]
     command: [python, -B, scripts/executar_testes_unitarios.py]
+
+  migracao-usuarios:
+    profiles: [tools]
+    build:
+      context: ./services/auth-api
+    environment:
+      HOST_BANCO_METADADOS: metadata-db
+      NOME_BANCO_METADADOS: agricultura
+    secrets: [metadata_admin_password]
+    volumes:
+      - ./infra/postgres/migracoes:/migracoes:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    networks: [infra-v2-net]
+    command: [python, -B, -m, auth_service.migracoes]
 
 
 secrets:

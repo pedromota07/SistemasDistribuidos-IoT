@@ -1,8 +1,10 @@
-"""API OAuth2 de cliente de serviço, com tokens JWT de curta duração."""
+"""Autenticação humana e OAuth2 de serviço, com identidades e tokens separados."""
 
 from contextlib import asynccontextmanager
 from functools import lru_cache
 import secrets
+import logging
+import time
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, Security, status
@@ -10,6 +12,17 @@ from fastapi.openapi.models import OAuthFlows as OAuthFlowsModel
 from fastapi.security import HTTPBasic, HTTPBasicCredentials, OAuth2, SecurityScopes
 from fastapi.security.utils import get_authorization_scheme_param
 import jwt
+import psycopg
+from uuid import UUID, uuid4
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from auth_service.banco_dados import obter_repositorio
+from auth_service.usuarios import EntradaLogin, CriacaoUsuario, AlteracaoUsuario, UsuarioPublico, UsuarioDuplicado
+from auth_service.senhas import gerar_hash_senha, verificar_senha, hash_ficticio
+from auth_service.permissoes import obter_usuario_atual, exigir_administrador, nao_autenticado
+from auth_service.limitacao import LimiteExcedido, obter_limitador
+from auth_service.tokens import configuracao_usuarios, emitir_token_usuario
 
 from auth_service.tokens import (
     Configuracao, DURACAO_SEGUNDOS, ESCOPO_ADMIN, ESCOPO_LEITURA,
@@ -21,16 +34,79 @@ from auth_service.tokens import (
 async def lifespan(app: FastAPI):
     # Recusa iniciar com credenciais ausentes ou demonstrativas.
     Configuracao.ambiente()
+    configuracao_usuarios()
+    hash_ficticio()
     yield
 
 
 app = FastAPI(
-    title="Autenticação de serviços — IoT",
-    description="Fluxo OAuth2 client_credentials para o ambiente local acadêmico.",
-    version="0.1.0",
+    title="Autenticação de usuários e serviços — IoT",
+    description="Login humano e OAuth2 de aplicação separados; ambiente local acadêmico.",
+    version="0.2.0",
     lifespan=lifespan,
 )
 cliente_basico = HTTPBasic(auto_error=False)
+
+
+@app.exception_handler(RequestValidationError)
+async def erro_validacao(requisicao, erro):
+    # FastAPI normalmente inclui input nos erros; nunca devolver a senha recebida.
+    return JSONResponse(status_code=422, content={"detail": "Dados de entrada inválidos."})
+
+
+@app.exception_handler(psycopg.Error)
+async def erro_banco(requisicao, erro):
+    return JSONResponse(status_code=503, content={"detail": "Serviço de usuários temporariamente indisponível."})
+
+
+def limitar_login(requisicao: Request, limitador=Depends(obter_limitador)):
+    origem = requisicao.client.host if requisicao.client else "desconhecida"
+    try:
+        limitador.registrar(origem)
+    except LimiteExcedido:
+        raise HTTPException(status_code=429, detail="Limite de tentativas atingido. Aguarde um minuto.",
+                            headers={"Retry-After": "60"}) from None
+
+
+@app.post("/autenticacao/entrar", dependencies=[Depends(limitar_login)])
+def entrar(dados_entrada: EntradaLogin, resposta: Response,
+           repositorio=Depends(obter_repositorio), configuracao_humana=Depends(configuracao_usuarios)):
+    usuario = repositorio.obter_por_login(dados_entrada.nome_usuario)
+    senha_hash = usuario["senha_hash"] if usuario else hash_ficticio()
+    senha_correta = verificar_senha(dados_entrada.senha.get_secret_value(), senha_hash)
+    if not usuario or not senha_correta or not usuario["ativo"]:
+        raise nao_autenticado()
+    resposta.headers["Cache-Control"] = "no-store"
+    resposta.headers["Pragma"] = "no-cache"
+    token_acesso = emitir_token_usuario(configuracao_humana, usuario)
+    return {"access_token": token_acesso, "token_type": "bearer",
+            "expires_in": configuracao_humana.duracao_minutos * 60}
+
+
+@app.get("/usuarios/eu", response_model=UsuarioPublico)
+def consultar_proprio_usuario(usuario=Depends(obter_usuario_atual)):
+    return usuario
+
+
+@app.post("/usuarios", response_model=UsuarioPublico, status_code=201)
+def criar_usuario(dados_entrada: CriacaoUsuario, administrador=Depends(exigir_administrador),
+                  repositorio=Depends(obter_repositorio)):
+    try:
+        return repositorio.criar(dados_entrada.nome_usuario,
+                                 gerar_hash_senha(dados_entrada.senha.get_secret_value()), dados_entrada.papel)
+    except UsuarioDuplicado:
+        raise HTTPException(status_code=409, detail="Nome de usuário já cadastrado.") from None
+
+
+@app.patch("/usuarios/{identificador}", response_model=UsuarioPublico)
+def alterar_usuario(identificador: UUID, dados_entrada: AlteracaoUsuario,
+                    administrador=Depends(exigir_administrador), repositorio=Depends(obter_repositorio)):
+    if str(administrador["identificador"]) == str(identificador):
+        raise HTTPException(status_code=409, detail="Administrador não altera o próprio estado ou papel por esta rota.")
+    usuario = repositorio.alterar_estado(identificador, dados_entrada.ativo, dados_entrada.papel)
+    if usuario is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    return usuario
 
 
 class BearerClientCredentials(OAuth2):
