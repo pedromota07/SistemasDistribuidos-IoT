@@ -46,6 +46,22 @@ class TestConfiguracaoInfra(unittest.TestCase):
         self.assertEqual(roles["reader"], ["Read:fotos-dev"])
         self.assertTrue(all(":" in action for actions in roles.values() for action in actions))
 
+    def test_api_recebe_somente_escritor_e_leitor_de_fotografias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".env").write_text("LEGADO=preservar\n", encoding="utf-8")
+            prepare(root)
+            values = parse_env((root / ".env").read_text(encoding="utf-8"))
+            escrita = json.loads((root / ".secrets" / "seaweed-escrita-fotografias.json").read_text())
+            leitura = json.loads((root / ".secrets" / "seaweed-leitura-fotografias.json").read_text())
+            self.assertEqual(escrita, {"accessKey": values["SEAWEED_UPLOAD_ACCESS_KEY"],
+                                       "secretKey": values["SEAWEED_UPLOAD_SECRET_KEY"]})
+            self.assertEqual(leitura, {"accessKey": values["SEAWEED_READ_ACCESS_KEY"],
+                                       "secretKey": values["SEAWEED_READ_SECRET_KEY"]})
+            texto = json.dumps([escrita, leitura])
+            self.assertNotIn(values["SEAWEED_ADMIN_ACCESS_KEY"], texto)
+            self.assertNotIn(values["SEAWEED_ADMIN_SECRET_KEY"], texto)
+
     def test_rejeita_env_duplicado_ou_malformado(self):
         for text in ("A=1\nA=2", "sem delimitador"):
             with self.assertRaises(ValueError):

@@ -45,6 +45,11 @@ def s3_config(values):
     return {"identities": identities}
 
 
+def credencial_s3(values, prefix):
+    return json.dumps({"accessKey": values[f"SEAWEED_{prefix}_ACCESS_KEY"],
+                       "secretKey": values[f"SEAWEED_{prefix}_SECRET_KEY"]}, indent=2) + "\n"
+
+
 def prepare(root):
     path = root / ".env"
     original = path.read_text(encoding="utf-8")
@@ -60,6 +65,9 @@ def prepare(root):
         "metadata-admin-password": values["METADATA_ADMIN_PASSWORD"],
         "metadata-app-password": values["METADATA_APP_PASSWORD"],
         "seaweed-s3.json": json.dumps(s3_config(values), indent=2) + "\n",
+        # A API recebe somente as identidades uploader e reader, nunca a bootstrap (Admin).
+        "seaweed-escrita-fotografias.json": credencial_s3(values, "UPLOAD"),
+        "seaweed-leitura-fotografias.json": credencial_s3(values, "READ"),
     }
     target = root / ".secrets"
     # Validar tudo antes de acrescentar qualquer arquivo/configuracao.

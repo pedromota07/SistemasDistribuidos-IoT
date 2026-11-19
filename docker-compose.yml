@@ -113,9 +113,16 @@ services:
       TEMPO_LIMITE_INFLUX_SEGUNDOS: ${TEMPO_LIMITE_INFLUX_SEGUNDOS:-10}
       LIMITE_RESPOSTA_INFLUX_BYTES: ${LIMITE_RESPOSTA_INFLUX_BYTES:-2097152}
       UNIDADES_INFLUX_CONFIRMADAS: ${UNIDADES_INFLUX_CONFIRMADAS:-false}
-    secrets: [metadata_app_password, segredo_jwt_usuarios]
+      # Fotografias: gateway S3 interno do SeaweedFS (rede infra-v2-net), sem porta publicada pela API.
+      ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
+      BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
+      PREFIXO_OBJETOS_FOTOGRAFIAS: ${PREFIXO_OBJETOS_FOTOGRAFIAS:-originais}
+    # Somente identidades uploader/reader; a bootstrap (Admin) do SeaweedFS não é montada.
+    secrets: [metadata_app_password, segredo_jwt_usuarios, seaweed_escrita_fotografias, seaweed_leitura_fotografias]
     depends_on:
       metadata-db:
+        condition: service_healthy
+      seaweedfs:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()"]
@@ -300,8 +307,13 @@ services:
     networks: [infra-v2-net]
     command: [python, -B, infra/validation/test_integracao_usuarios.py]
 
+  # Integração de fotografias: banco PostgreSQL de prova exclusivo e prefixo S3 testes/<uuid>/.
 
 secrets:
+  seaweed_escrita_fotografias:
+    file: ./.secrets/seaweed-escrita-fotografias.json
+  seaweed_leitura_fotografias:
+    file: ./.secrets/seaweed-leitura-fotografias.json
   segredo_jwt_usuarios:
     file: ./.secrets/segredo-jwt-usuarios
   seaweed_s3:

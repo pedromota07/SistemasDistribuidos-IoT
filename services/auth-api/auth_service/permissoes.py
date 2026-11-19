@@ -41,3 +41,10 @@ def exigir_consulta_sensores(usuario=Depends(obter_usuario_atual)):
     if usuario["papel"] not in ("cliente", "administrador"):
         raise HTTPException(status_code=403, detail="Papel sem permissão de consulta.")
     return usuario
+
+
+def exigir_consulta_fotografias(usuario=Depends(obter_usuario_atual)):
+    # Envio é exclusivo de administrador (exigir_administrador); consulta vale para os dois papéis.
+    if usuario["papel"] not in ("cliente", "administrador"):
+        raise HTTPException(status_code=403, detail="Papel sem permissão de consulta.")
+    return usuario

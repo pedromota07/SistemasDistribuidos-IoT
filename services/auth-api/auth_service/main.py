@@ -20,12 +20,20 @@ from fastapi.responses import JSONResponse
 from auth_service.banco_dados import obter_repositorio
 from auth_service.usuarios import EntradaLogin, CriacaoUsuario, AlteracaoUsuario, UsuarioPublico, UsuarioDuplicado
 from auth_service.senhas import gerar_hash_senha, verificar_senha, hash_ficticio
-from auth_service.permissoes import obter_usuario_atual, exigir_administrador, exigir_consulta_sensores, nao_autenticado
+from auth_service.permissoes import (
+    obter_usuario_atual, exigir_administrador, exigir_consulta_fotografias, exigir_consulta_sensores, nao_autenticado,
+)
 from auth_service.cliente_influxdb import obter_cliente_leitura, janela_consulta
 from auth_service.consulta_sensores import (
     FalhaConsulta, IntervaloConsulta, ParametrosConsulta, RespostaSensores, montar_resposta,
 )
-from fastapi import Query
+from fastapi import Query, Header
+from fastapi.concurrency import run_in_threadpool
+from auth_service.fotografias import (
+    FalhaFotografia, FotografiaPublica, MENSAGENS, ler_fotografia_multipart,
+)
+from auth_service.servico_fotografias import obter_servico_fotografias
+import base64
 from auth_service.limitacao import LimiteExcedido, obter_limitador
 from auth_service.tokens import configuracao_usuarios, emitir_token_usuario
 
@@ -53,9 +61,18 @@ app = FastAPI(
 cliente_basico = HTTPBasic(auto_error=False)
 
 
+def recurso_registrado(caminho):
+    if caminho == "/api/sensores/leituras":
+        return "consulta_sensores"
+    if caminho == "/api/fotografias" or caminho.startswith("/api/fotografias/"):
+        return "fotografias"
+    return None
+
+
 @app.middleware("http")
 async def registrar_consulta(requisicao: Request, proximo):
-    if requisicao.url.path != "/api/sensores/leituras":
+    recurso = recurso_registrado(requisicao.url.path)
+    if recurso is None:
         return await proximo(requisicao)
     identificador = str(uuid4())
     requisicao.state.identificador_consulta = identificador
@@ -63,11 +80,64 @@ async def registrar_consulta(requisicao: Request, proximo):
     resposta = await proximo(requisicao)
     resposta.headers["X-Identificador-Requisicao"] = identificador
     resposta.headers["Cache-Control"] = "no-store"
+    # Somente método, estado, duração e identificador: nunca token, nome de arquivo ou chave S3.
     logging.getLogger("uvicorn.error").info(
-        "consulta_sensores estado=%s duracao_ms=%.1f identificador=%s",
-        resposta.status_code, (time.monotonic() - inicio) * 1000, identificador,
+        "%s metodo=%s estado=%s duracao_ms=%.1f identificador=%s",
+        recurso, requisicao.method, resposta.status_code, (time.monotonic() - inicio) * 1000, identificador,
     )
     return resposta
+
+
+@app.exception_handler(FalhaFotografia)
+async def erro_fotografia(requisicao: Request, erro: FalhaFotografia):
+    corpo = {"codigo": erro.codigo, "mensagem": MENSAGENS.get(erro.estado_http, "Operação não concluída."),
+             "identificador_requisicao": getattr(requisicao.state, "identificador_consulta", None)}
+    if erro.foto_id:
+        corpo["foto_id"] = str(erro.foto_id)
+    return JSONResponse(status_code=erro.estado_http, content={"detail": corpo})
+
+
+ESQUEMA_ENVIO_FOTOGRAFIA = {"requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
+    "type": "object", "required": ["arquivo"],
+    "properties": {"arquivo": {"type": "string", "format": "binary",
+                               "description": "Uma fotografia JPEG ou PNG original, até 8 MiB."}},
+}}}}}
+
+
+@app.post("/api/fotografias", response_model=FotografiaPublica, status_code=201,
+          summary="Enviar fotografia original (administrador)", openapi_extra=ESQUEMA_ENVIO_FOTOGRAFIA,
+          responses={200: {"description": "Repetição idempotente: fotografia já registrada"}})
+async def enviar_fotografia(
+    requisicao: Request, resposta: Response, administrador=Depends(exigir_administrador),
+    chave_idempotencia: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+):
+    # A autenticação/autorização já ocorreu: o corpo só é lido para administradores.
+    envio = await ler_fotografia_multipart(requisicao)
+    servico = obter_servico_fotografias()
+    registro, criado = await run_in_threadpool(servico.enviar, administrador, envio, chave_idempotencia)
+    resposta.status_code = 201 if criado else 200
+    resposta.headers["Location"] = f"/api/fotografias/{registro['foto_id']}"
+    return FotografiaPublica.de_registro(registro)
+
+
+@app.get("/api/fotografias/{foto_id}", response_model=FotografiaPublica,
+         summary="Consultar metadados de uma fotografia")
+def consultar_fotografia(foto_id: UUID, usuario=Depends(exigir_consulta_fotografias)):
+    return FotografiaPublica.de_registro(obter_servico_fotografias().obter(foto_id))
+
+
+@app.get("/api/fotografias/{foto_id}/arquivo", summary="Baixar os bytes originais da fotografia",
+         response_class=Response, responses={200: {"content": {"image/jpeg": {}, "image/png": {}}}})
+def baixar_fotografia(foto_id: UUID, usuario=Depends(exigir_consulta_fotografias)):
+    registro, conteudo = obter_servico_fotografias().ler_arquivo(foto_id)
+    extensao = registro["chave_objeto"].rsplit(".", 1)[-1]
+    return Response(content=conteudo, media_type=registro["mime"], headers={
+        "Content-Disposition": f'attachment; filename="{registro["foto_id"]}.{extensao}"',
+        "ETag": f'"{registro["sha256"]}"',
+        "Repr-Digest": "sha-256=:" + base64.b64encode(bytes.fromhex(registro["sha256"])).decode() + ":",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+    })
 
 
 @app.exception_handler(FalhaConsulta)
