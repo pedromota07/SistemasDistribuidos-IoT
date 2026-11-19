@@ -101,6 +101,7 @@ services:
       EMISSOR_JWT_USUARIOS: sd-iot-usuarios
       AUDIENCIA_JWT_USUARIOS: sd-iot-pessoas
       TEMPO_EXPIRACAO_TOKEN_MINUTOS: "15"
+      MAXIMO_TENTATIVAS_ANALISE: ${MAXIMO_TENTATIVAS_ANALISE:-3}
       # Sem valores reais por padrao: login funciona e consulta devolve 503 ate configurar a fonte.
       URL_INFLUX_LEITURA: ${URL_INFLUX_LEITURA:-}
       ORGANIZACAO_INFLUX_LEITURA: ${ORGANIZACAO_INFLUX_LEITURA:-}
@@ -117,6 +118,8 @@ services:
       ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
       BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
       PREFIXO_OBJETOS_FOTOGRAFIAS: ${PREFIXO_OBJETOS_FOTOGRAFIAS:-originais}
+      # Versão do pipeline de análise enfileirada na confirmação da foto (igual à do worker).
+      VERSAO_PIPELINE_ANALISE: ${VERSAO_PIPELINE_ANALISE:-yolov8s-coco-tesseract-v1}
     # Somente identidades uploader/reader; a bootstrap (Admin) do SeaweedFS não é montada.
     secrets: [metadata_app_password, segredo_jwt_usuarios, seaweed_escrita_fotografias, seaweed_leitura_fotografias]
     depends_on:
@@ -281,7 +284,8 @@ services:
     environment:
       HOST_BANCO_METADADOS: metadata-db
       NOME_BANCO_METADADOS: agricultura
-    secrets: [metadata_admin_password]
+    # metadata_worker_password: define a senha do papel criado pela migração 004.
+    secrets: [metadata_admin_password, metadata_worker_password]
     volumes:
       - ./infra/postgres/migracoes:/migracoes:ro
     read_only: true
@@ -310,6 +314,8 @@ services:
   # Integração de fotografias: banco PostgreSQL de prova exclusivo e prefixo S3 testes/<uuid>/.
 
 secrets:
+  metadata_worker_password:
+    file: ./.secrets/metadata-worker-password
   seaweed_escrita_fotografias:
     file: ./.secrets/seaweed-escrita-fotografias.json
   seaweed_leitura_fotografias:

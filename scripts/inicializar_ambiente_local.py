@@ -9,7 +9,7 @@ from init_env import main as init_legacy
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_KEYS = (
     "SEGREDO_JWT_USUARIOS",
-    "METADATA_ADMIN_PASSWORD", "METADATA_APP_PASSWORD",
+    "METADATA_ADMIN_PASSWORD", "METADATA_APP_PASSWORD", "METADATA_WORKER_PASSWORD",
     "SEAWEED_ADMIN_ACCESS_KEY", "SEAWEED_ADMIN_SECRET_KEY",
     "SEAWEED_UPLOAD_ACCESS_KEY", "SEAWEED_UPLOAD_SECRET_KEY",
     "SEAWEED_READ_ACCESS_KEY", "SEAWEED_READ_SECRET_KEY",
@@ -64,6 +64,8 @@ def prepare(root):
         "segredo-jwt-usuarios": values["SEGREDO_JWT_USUARIOS"],
         "metadata-admin-password": values["METADATA_ADMIN_PASSWORD"],
         "metadata-app-password": values["METADATA_APP_PASSWORD"],
+        # Papel limitado do worker de análise (tarefas/resultados; sem usuários).
+        "metadata-worker-password": values["METADATA_WORKER_PASSWORD"],
         "seaweed-s3.json": json.dumps(s3_config(values), indent=2) + "\n",
         # A API recebe somente as identidades uploader e reader, nunca a bootstrap (Admin).
         "seaweed-escrita-fotografias.json": credencial_s3(values, "UPLOAD"),

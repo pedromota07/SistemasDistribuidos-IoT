@@ -1,5 +1,7 @@
 """Persistência de metadados em app.fotografias; a conta da API não exclui linhas."""
 from functools import lru_cache
+import os
+import re
 
 import psycopg
 
@@ -12,13 +14,36 @@ COLUNAS_RESERVA = (
 )
 
 
+PADRAO_VERSAO_PIPELINE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+VERSAO_PIPELINE_PADRAO = "yolov8s-coco-tesseract-v1"
+
+
+def versao_pipeline_configurada():
+    versao = os.getenv("VERSAO_PIPELINE_ANALISE", VERSAO_PIPELINE_PADRAO)
+    if not PADRAO_VERSAO_PIPELINE.fullmatch(versao):
+        raise ValueError("VERSAO_PIPELINE_ANALISE inválida.")
+    return versao
+
+
+def maximo_tentativas_configurado():
+    try:
+        maximo = int(os.getenv("MAXIMO_TENTATIVAS_ANALISE", "3"))
+        if not 1 <= maximo <= 10:
+            raise ValueError()
+        return maximo
+    except ValueError:
+        raise ValueError("MAXIMO_TENTATIVAS_ANALISE deve estar entre 1 e 10.") from None
+
+
 class ReservaDuplicada(Exception):
     """Mesma chave de idempotência do mesmo usuário já reservada (corrida entre envios)."""
 
 
 class RepositorioFotografias:
-    def __init__(self, conexao=conectar_banco):
+    def __init__(self, conexao=conectar_banco, versao_pipeline=None):
         self.conexao = conexao
+        self.versao_pipeline = versao_pipeline or versao_pipeline_configurada()
+        self.maximo_tentativas = maximo_tentativas_configurado()
 
     def reservar(self, registro):
         colunas = ",".join(COLUNAS_RESERVA)
@@ -46,12 +71,21 @@ class RepositorioFotografias:
             ).fetchone()
 
     def marcar_armazenada(self, foto_id):
+        # Uma única transação (o contexto da conexão faz COMMIT no fim ou ROLLBACK em erro):
+        # confirmar o armazenamento e enfileirar a análise são indivisíveis. Se o INSERT
+        # da tarefa falhar, a foto continua pendente e a retomada/reconciliação repete tudo.
         with self.conexao() as conexao:
             # Idempotente: repetir sobre uma linha já armazenada só a devolve.
             conexao.execute(
                 "UPDATE app.fotografias SET estado_armazenamento='armazenado', armazenado_em=now(), "
                 "erro_armazenamento=NULL WHERE foto_id=%s AND estado_armazenamento IN ('reservado','erro')",
                 (foto_id,),
+            )
+            conexao.execute(
+                "INSERT INTO app.tarefas_analise(foto_id, versao_pipeline, maximo_tentativas) "
+                "SELECT foto_id, %s, %s FROM app.fotografias WHERE foto_id=%s AND estado_armazenamento='armazenado' "
+                "ON CONFLICT (foto_id, versao_pipeline) DO NOTHING",
+                (self.versao_pipeline, self.maximo_tentativas, foto_id),
             )
             return conexao.execute("SELECT * FROM app.fotografias WHERE foto_id=%s", (foto_id,)).fetchone()
 

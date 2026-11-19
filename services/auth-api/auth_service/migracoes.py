@@ -8,6 +8,8 @@ import hashlib
 from pathlib import Path
 import re
 
+from psycopg import sql
+
 from auth_service.banco_dados import conectar_banco
 
 DIRETORIO_MIGRACOES = Path("/migracoes")
@@ -48,11 +50,33 @@ def aplicar_migracoes(conexao, diretorio=DIRETORIO_MIGRACOES):
     return {versao_do_arquivo(arquivo): aplicar_migracao(conexao, arquivo) for arquivo in arquivos}
 
 
+SEGREDO_SENHA_WORKER = Path("/run/secrets/metadata_worker_password")
+
+
+def definir_senha_worker(conexao, caminho=SEGREDO_SENHA_WORKER):
+    """Define a senha do papel metadata_worker (criado pela migração 004) a partir do secret.
+
+    Instruções utilitárias não aceitam parâmetros: o valor é validado (hexadecimal ≥ 64)
+    e composto como literal SQL escapado; o registro do comando fica desativado na sessão.
+    """
+    if not caminho.exists():
+        return False
+    senha = caminho.read_text(encoding="utf-8").strip()
+    if len(senha) < 64 or any(c not in "0123456789abcdef" for c in senha):
+        raise ValueError("Senha do worker precisa ser hexadecimal forte.")
+    with conexao.transaction():
+        conexao.execute("SET LOCAL log_statement = 'none'")
+        conexao.execute(sql.SQL("ALTER ROLE metadata_worker WITH LOGIN PASSWORD {}").format(sql.Literal(senha)))
+    return True
+
+
 if __name__ == "__main__":
     try:
         with conectar_banco(migracao=True) as conexao:
             resultado = aplicar_migracoes(conexao)
+            senha_definida = definir_senha_worker(conexao)
         for versao, aplicada in resultado.items():
             print(f"Migração {versao:03d}: " + ("aplicada." if aplicada else "já aplicada; conteúdo conferido e dados preservados."))
+        print("Senha do worker: " + ("definida a partir do secret (valor não exibido)." if senha_definida else "secret ausente; não alterada."))
     except Exception:
         raise SystemExit("Migração não concluída; detalhes SQL/configuração omitidos para proteger dados.") from None
