@@ -16,6 +16,10 @@ def main():
     values["MINIO_ROOT_PASSWORD"] = secrets.token_hex(32)
     values["AUTH_CLIENT_SECRET"] = secrets.token_hex(32)
     values["AUTH_JWT_SECRET"] = secrets.token_hex(64)
+    values["SEGREDO_JWT_USUARIOS"] = secrets.token_hex(32)
+    for key in values:
+        if key.startswith(("METADATA_", "SEAWEED_")):
+            values[key] = secrets.token_hex(32)
     if any(not value.strip() for value in values.values()):
         raise SystemExit("Ha valores vazios em .env.example; corrija-os antes de continuar.")
     try:

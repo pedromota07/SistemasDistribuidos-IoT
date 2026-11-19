@@ -1,0 +1,11 @@
+.git/
+.env
+.env.*
+.secrets/
+.local/
+camera-input/
+**/__pycache__/
+**/.venv/
+tmp/
+data/
+volumes/

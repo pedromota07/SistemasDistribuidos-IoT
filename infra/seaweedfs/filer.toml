@@ -1,0 +1,4 @@
+# O indice do filer deve persistir junto aos dados, nao no filesystem efemero.
+[leveldb2]
+enabled = true
+dir = "/data/filerldb2"

@@ -173,12 +173,87 @@ services:
     networks:
       - sd-net
 
+  # Infraestrutura nova opt-in. Nao migra nem depende dos servicos legados.
+  seaweedfs:
+    profiles: [infra-v2]
+    image: chrislusf/seaweedfs:4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
+    entrypoint: [weed]
+    command:
+      - server
+      - -ip=seaweedfs
+      - -ip.bind=0.0.0.0
+      - -dir=/data
+      - -master.volumeSizeLimitMB=64
+      - -volume.max=8
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/run/secrets/seaweed_s3
+    working_dir: /data
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - seaweedfs_v2_data:/data
+      - ./infra/seaweedfs/filer.toml:/etc/seaweedfs/filer.toml:ro
+    secrets: [seaweed_s3]
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status && wget -q -O /dev/null http://127.0.0.1:8888/"]
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 24
+    labels:
+      br.edu.sd.environment: etapa02-isolated-development
+    restart: unless-stopped
+    networks: [infra-v2-net]
+
+  metadata-db:
+    profiles: [infra-v2]
+    image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
+    environment:
+      POSTGRES_USER: metadata_admin
+      POSTGRES_DB: agricultura
+      POSTGRES_PASSWORD_FILE: /run/secrets/metadata_admin_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - metadata_v2_data:/var/lib/postgresql/data
+      - ./infra/postgres/001-init.sh:/docker-entrypoint-initdb.d/001-init.sh:ro
+    secrets: [metadata_admin_password, metadata_app_password]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U metadata_admin -d agricultura"]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
+      retries: 20
+    labels:
+      br.edu.sd.environment: etapa02-isolated-development
+    restart: unless-stopped
+    networks: [infra-v2-net]
+
+
+secrets:
+  segredo_jwt_usuarios:
+    file: ./.secrets/segredo-jwt-usuarios
+  seaweed_s3:
+    file: ./.secrets/seaweed-s3.json
+  metadata_admin_password:
+    file: ./.secrets/metadata-admin-password
+  metadata_app_password:
+    file: ./.secrets/metadata-app-password
+
 volumes:
+  seaweedfs_v2_data:
+    labels:
+      br.edu.sd.environment: etapa02-isolated-development
+  metadata_v2_data:
+    labels:
+      br.edu.sd.environment: etapa02-isolated-development
   mosquitto_data:
   influxdb_data:
   influxdb_config:
   minio_data:
 
 networks:
+  infra-v2-net:
+    internal: true
   sd-net:
     driver: bridge
