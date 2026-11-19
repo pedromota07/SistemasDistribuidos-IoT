@@ -251,6 +251,23 @@ services:
     networks: [infra-v2-net]
     command: [python, -B, -m, auth_service.migracoes]
 
+  validacao-usuarios:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: infra/validation/Dockerfile
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      HOST_BANCO_METADADOS: metadata-db
+    secrets: [metadata_admin_password, metadata_app_password]
+    volumes:
+      - ./infra/postgres/migracoes:/migracoes:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    networks: [infra-v2-net]
+    command: [python, -B, infra/validation/test_integracao_usuarios.py]
+
 
 secrets:
   segredo_jwt_usuarios:
