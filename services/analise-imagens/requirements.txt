@@ -1,5 +1,9 @@
 # torch/torchvision CPU são instalados antes, pelo índice oficial CPU do PyTorch (ver Dockerfile).
 ultralytics==8.3.40
+# Usados diretamente pela localização de linhas de texto (pipeline v2); fixados na versão
+# que o Ultralytics já instalava, para o OCR não mudar com uma dependência transitiva.
+opencv-python==5.1.0.95
+numpy==2.4.6
 psycopg[binary]==3.2.13
 boto3==1.40.76
 Pillow==12.0.0

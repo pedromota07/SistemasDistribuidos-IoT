@@ -1,3 +1,8 @@
+# Versão do pipeline de análise: definida UMA vez. A API enfileira e consulta esta versão;
+# o worker processa esta versão. Valores diferentes deixariam a API lendo resultados que o
+# worker não produz. Mudar a versão reprocessa as fotos preservando os resultados anteriores.
+x-versao-pipeline-analise: &versao_pipeline_analise ${VERSAO_PIPELINE_ANALISE:-yolov8s-coco-tesseract-v3}
+
 services:
   mosquitto:
     image: eclipse-mosquitto:2
@@ -119,7 +124,7 @@ services:
       BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
       PREFIXO_OBJETOS_FOTOGRAFIAS: ${PREFIXO_OBJETOS_FOTOGRAFIAS:-originais}
       # Versão do pipeline de análise enfileirada na confirmação da foto (igual à do worker).
-      VERSAO_PIPELINE_ANALISE: ${VERSAO_PIPELINE_ANALISE:-yolov8s-coco-tesseract-v1}
+      VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
     # Somente identidades uploader/reader; a bootstrap (Admin) do SeaweedFS não é montada.
     secrets: [metadata_app_password, segredo_jwt_usuarios, seaweed_escrita_fotografias, seaweed_leitura_fotografias]
     depends_on:
@@ -343,7 +348,7 @@ services:
       NOME_BANCO_METADADOS: agricultura
       ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
       BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
-      VERSAO_PIPELINE_ANALISE: ${VERSAO_PIPELINE_ANALISE:-yolov8s-coco-tesseract-v1}
+      VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
       LIMIAR_CONFIANCA_YOLO: ${LIMIAR_CONFIANCA_YOLO:-0.35}
       TAMANHO_INFERENCIA_YOLO: ${TAMANHO_INFERENCIA_YOLO:-640}
       CLASSES_INTERESSE: ${CLASSES_INTERESSE:-cup,vase,potted plant}
@@ -351,6 +356,7 @@ services:
       TEMPO_LIMITE_OCR_SEGUNDOS: ${TEMPO_LIMITE_OCR_SEGUNDOS:-20}
       LIMIAR_CONFIANCA_OCR: ${LIMIAR_CONFIANCA_OCR:-60}
       MAXIMO_REGIOES_OCR: ${MAXIMO_REGIOES_OCR:-10}
+      OCR_SEM_DETECCAO: ${OCR_SEM_DETECCAO:-1}
       DURACAO_RESERVA_SEGUNDOS: ${DURACAO_RESERVA_SEGUNDOS:-300}
       MAXIMO_TENTATIVAS_ANALISE: ${MAXIMO_TENTATIVAS_ANALISE:-3}
       THREADS_INFERENCIA: ${THREADS_INFERENCIA:-2}
@@ -384,6 +390,7 @@ services:
       context: .
       dockerfile: infra/validation/Dockerfile
     environment:
+      VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
       PYTHONDONTWRITEBYTECODE: "1"
       HOST_BANCO_METADADOS: metadata-db
       ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333

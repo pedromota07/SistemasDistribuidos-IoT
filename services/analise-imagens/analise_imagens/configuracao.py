@@ -39,6 +39,13 @@ def decimal(nome, padrao, minimo, maximo):
     return valor
 
 
+def booleano(nome, padrao):
+    valor = os.getenv(nome, "1" if padrao else "0")
+    if valor not in ("0", "1"):
+        raise ConfiguracaoInvalida(nome)
+    return valor == "1"
+
+
 def identificador_worker():
     # Hostname do contêiner + sufixo aleatório: distingue réplicas e reinícios.
     base = re.sub(r"[^A-Za-z0-9._-]", "-", socket.gethostname())[:60] or "worker"
@@ -69,11 +76,13 @@ class ConfiguracaoWorker:
     host_banco: str
     nome_banco: str
     threads_inferencia: int
+    # OCR da imagem inteira também sem cup/vase/potted plant (v3). "0" volta à regra da v2.
+    ocr_sem_deteccao: bool = True
     dono: str = field(default_factory=identificador_worker)
 
     @classmethod
     def ambiente(cls):
-        versao = os.getenv("VERSAO_PIPELINE_ANALISE", "yolov8s-coco-tesseract-v1")
+        versao = os.getenv("VERSAO_PIPELINE_ANALISE", "yolov8s-coco-tesseract-v3")
         idiomas = os.getenv("IDIOMAS_OCR", "por+eng")
         classes = tuple(c.strip() for c in os.getenv("CLASSES_INTERESSE", ",".join(CLASSES_PADRAO)).split(",") if c.strip())
         sha256 = os.getenv("SHA256_MODELO_YOLO", "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a")
@@ -101,6 +110,7 @@ class ConfiguracaoWorker:
             host_banco=os.getenv("HOST_BANCO_METADADOS", "metadata-db"),
             nome_banco=os.getenv("NOME_BANCO_METADADOS", "agricultura"),
             threads_inferencia=inteiro("THREADS_INFERENCIA", 2, 1, 16),
+            ocr_sem_deteccao=booleano("OCR_SEM_DETECCAO", True),
         )
 
 

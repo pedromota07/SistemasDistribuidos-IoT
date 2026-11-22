@@ -15,7 +15,7 @@ COLUNAS_RESERVA = (
 
 
 PADRAO_VERSAO_PIPELINE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
-VERSAO_PIPELINE_PADRAO = "yolov8s-coco-tesseract-v1"
+VERSAO_PIPELINE_PADRAO = "yolov8s-coco-tesseract-v3"
 
 
 def versao_pipeline_configurada():

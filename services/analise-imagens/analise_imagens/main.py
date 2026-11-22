@@ -26,7 +26,8 @@ def preparar_processador(configuracao):
     reconhecedor = ReconhecedorTesseract(configuracao.idiomas_ocr, configuracao.tempo_limite_ocr,
                                          limiar_confianca=configuracao.limiar_confianca_ocr).verificar()
     detector = DetectorYolo(configuracao).carregar()
-    return ProcessadorImagens(detector, reconhecedor, configuracao.maximo_regioes_ocr), reconhecedor
+    return ProcessadorImagens(detector, reconhecedor, configuracao.maximo_regioes_ocr,
+                              ocr_sem_deteccao=configuracao.ocr_sem_deteccao), reconhecedor
 
 
 def prova_real(configuracao, arquivos):
@@ -35,6 +36,7 @@ def prova_real(configuracao, arquivos):
              "versao_tesseract": reconhecedor.versao, "idiomas_ocr": configuracao.idiomas_ocr,
              "limiar_confianca": configuracao.limiar_confianca,
              "limiar_confianca_ocr": configuracao.limiar_confianca_ocr, "classes_interesse": list(configuracao.classes_interesse),
+             "versao_pipeline": configuracao.versao_pipeline, "ocr_sem_deteccao": configuracao.ocr_sem_deteccao,
              "imagens": []}
     for caminho in arquivos:
         conteudo = Path(caminho).read_bytes()
@@ -53,14 +55,14 @@ def prova_real(configuracao, arquivos):
 
 
 def ocr_direto(configuracao, arquivos):
-    """Prova isolada do Tesseract (sem YOLO): mostra que o binário e os idiomas reconhecem texto real."""
-    from PIL import Image
+    """Prova isolada do OCR (sem YOLO): mesmo reconhecimento de cena, orientado pelo EXIF, do worker."""
+    from PIL import Image, ImageOps
     reconhecedor = ReconhecedorTesseract(configuracao.idiomas_ocr, configuracao.tempo_limite_ocr,
                                          limiar_confianca=configuracao.limiar_confianca_ocr).verificar()
     saida = {"versao_tesseract": reconhecedor.versao, "idiomas_ocr": configuracao.idiomas_ocr, "imagens": []}
     for caminho in arquivos:
         with Image.open(caminho) as imagem:
-            resultado = reconhecedor.reconhecer(imagem.convert("RGB"))
+            resultado = reconhecedor.reconhecer_cena(ImageOps.exif_transpose(imagem).convert("RGB"))
         saida["imagens"].append({"arquivo": Path(caminho).name, "estado": resultado.estado, "texto": resultado.texto})
     print(json.dumps(saida, ensure_ascii=False))
 

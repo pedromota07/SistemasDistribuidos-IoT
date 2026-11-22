@@ -78,6 +78,8 @@ class OcrSimulado:
     def reconhecer(self, imagem):
         return ResultadoOcr("texto_encontrado", "TEXTO SIMULADO")
 
+    reconhecer_cena = reconhecer      # imagem inteira (pipeline v2); regiões usam reconhecer
+
 
 class ProcessadorQueFalha:
     def processar(self, conteudo):

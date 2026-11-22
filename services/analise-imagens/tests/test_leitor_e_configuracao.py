@@ -81,7 +81,8 @@ class TestConfiguracaoWorker(unittest.TestCase):
     def test_parametros_invalidos_recusados(self):
         for nome, valor in (("LIMIAR_CONFIANCA_YOLO", "1.5"), ("TAMANHO_INFERENCIA_YOLO", "99999"),
                             ("IDIOMAS_OCR", "por;rm -rf"), ("VERSAO_PIPELINE_ANALISE", "../x"),
-                            ("CLASSES_INTERESSE", "cup,DROP TABLE"), ("MAXIMO_TENTATIVAS_ANALISE", "0")):
+                            ("CLASSES_INTERESSE", "cup,DROP TABLE"), ("MAXIMO_TENTATIVAS_ANALISE", "0"),
+                            ("OCR_SEM_DETECCAO", "sim")):
             with patch.dict(os.environ, {nome: valor}), self.assertRaises(ConfiguracaoInvalida):
                 ConfiguracaoWorker.ambiente()
 
@@ -90,3 +91,12 @@ class TestConfiguracaoWorker(unittest.TestCase):
         self.assertEqual(primeira.classes_interesse, ("cup", "vase", "potted plant"))
         self.assertEqual((primeira.idiomas_ocr, primeira.limiar_confianca, primeira.tamanho_inferencia), ("por+eng", 0.35, 640))
         self.assertNotEqual(primeira.dono, segunda.dono)
+
+    def test_v3_ocr_independente_do_yolo_por_padrao_e_desligavel(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("VERSAO_PIPELINE_ANALISE", None)
+            os.environ.pop("OCR_SEM_DETECCAO", None)
+            padrao = ConfiguracaoWorker.ambiente()
+        self.assertEqual((padrao.versao_pipeline, padrao.ocr_sem_deteccao), ("yolov8s-coco-tesseract-v3", True))
+        with patch.dict(os.environ, {"OCR_SEM_DETECCAO": "0"}):
+            self.assertFalse(ConfiguracaoWorker.ambiente().ocr_sem_deteccao)
