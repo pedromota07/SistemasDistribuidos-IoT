@@ -66,3 +66,19 @@ class TestConfiguracaoInfra(unittest.TestCase):
         for text in ("A=1\nA=2", "sem delimitador"):
             with self.assertRaises(ValueError):
                 parse_env(text)
+
+    def test_api_e_worker_usam_a_mesma_versao_de_pipeline(self):
+        # A API enfileira/consulta e o worker processa: versões diferentes = resultados invisíveis.
+        import re
+        raiz = Path(__file__).resolve().parents[1]
+        compose = (raiz / "docker-compose.yml").read_text(encoding="utf-8")
+        [padrao] = re.findall(r"^x-versao-pipeline-analise: &versao_pipeline_analise "
+                              r"\$\{VERSAO_PIPELINE_ANALISE:-([a-z0-9._-]+)\}$", compose, re.M)
+        for servico in ("auth-api", "analise-imagens", "validacao-analises"):
+            bloco = compose.split(f"\n  {servico}:\n", 1)[1].split("\n\n", 1)[0]
+            self.assertIn("VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise", bloco)
+        self.assertEqual(compose.count("${VERSAO_PIPELINE_ANALISE"), 1)
+        api = (raiz / "services/auth-api/auth_service/repositorio_fotografias.py").read_text(encoding="utf-8")
+        worker = (raiz / "services/analise-imagens/analise_imagens/configuracao.py").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'^VERSAO_PIPELINE_PADRAO = "([^"]+)"$', api, re.M), [padrao])
+        self.assertEqual(re.findall(r'"VERSAO_PIPELINE_ANALISE", "([^"]+)"', worker), [padrao])
