@@ -81,12 +81,12 @@ Contrato completo em [análise de imagens](analise_imagens.md); execução em [r
 | Operação implementada | Entrada | Saída/regra |
 | --- | --- | --- |
 | Enfileiramento (interno) | Confirmação `estado_armazenamento='armazenado'` | Tarefa `(foto_id, versao_pipeline)` inserida na **mesma transação**; idempotente |
-| Worker `analise-imagens` | Tarefa reclamada com reserva | YOLOv8 (`cup`, `vase`, `potted plant`) e, se houver detecção, Tesseract; resultado persistido |
+| Worker `analise-imagens` | Tarefa reclamada com reserva | YOLOv8 (`cup`, `vase`, `potted plant`) e Tesseract (v3: também sem detecção, `OCR_SEM_DETECCAO=1`); resultado persistido |
 | `GET /api/fotografias/{foto_id}/analise` | Bearer `cliente` ou `administrador` | Estado da análise, tarefa (tentativas, horários, `erro_codigo`) e resultado; 401; 404; 422 |
 
 - Estados: `pendente → processando → concluido`; falha transitória volta a `pendente` com backoff; permanente ou tentativas esgotadas → `erro`. Reserva vencida permite retomada por outro worker.
-- Detecção: `classe`, `confianca` em `[0,1]`, `caixa={x_min,y_min,x_max,y_max}` em pixels do original (sem rotação EXIF), modelo e SHA-256 dos pesos, limiar e tamanho de inferência.
-- OCR: `estado_ocr` ∈ `nao_executado`, `texto_encontrado`, `sem_texto`, `erro`, na imagem inteira e por região; palavras com confiança abaixo do limiar descartadas; texto vazio não é erro.
+- Detecção: `classe`, `confianca` em `[0,1]`, `caixa={x_min,y_min,x_max,y_max}` em pixels do original armazenado (na v2 a inferência roda em pé e as caixas são convertidas de volta), modelo e SHA-256 dos pesos, limiar e tamanho de inferência.
+- OCR: `estado_ocr` ∈ `nao_executado`, `texto_encontrado`, `sem_texto`, `erro`, na imagem inteira e por região; `motivo_ocr` ∈ `sem_deteccao_relevante` (só com `OCR_SEM_DETECCAO=0`), `limite_regioes_ocr` quando `nao_executado`, senão `null`; palavras com confiança abaixo do limiar descartadas; caractere isolado só com leituras concordantes (`--psm 10` e `--psm 8`, confiança ≥ 85); texto vazio não é erro. Na v3 o texto de uma região inclui o texto localizado dentro da sua caixa.
 - `concluido` exige detecção e OCR bem-sucedidos. Erro de OCR na última tentativa grava as detecções com `estado_ocr='erro'` e termina a tarefa em `erro`/`ocr_falhou` (falha parcial explícita).
 - `UNIQUE(foto_id, versao_pipeline)`: nova versão gera análise distinta; repetição não duplica resultado. Conclusão só vale se o worker ainda for dono da reserva.
 - Nomes em relação à proposta anterior: `deteccao_status`/`ocr_status` → `estado_ocr` por imagem e por região; lease → `dono_reserva`/`reserva_expira_em`; a tabela de tarefas é `app.tarefas_analise`.

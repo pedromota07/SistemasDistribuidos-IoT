@@ -1,27 +1,31 @@
 # Sistema Distribuído de Monitoramento IoT
 
-## Estado atual — análise de imagens com YOLOv8 e Tesseract (Etapa 6, 19/11/2026)
+## Análise de imagens com YOLOv8 e Tesseract (pipeline v3)
 
 Cada foto confirmada no SeaweedFS gera, **na mesma transação PostgreSQL**, uma tarefa de
 análise. O worker separado `analise-imagens` (CPU, sem internet, S3 somente leitura) reclama
 tarefas com reserva e expiração, confere o hash do original, executa **YOLOv8s** (classes COCO
-`cup`, `vase`, `potted plant`) e, quando há detecção, **Tesseract** (`por+eng`). Os resultados
+`cup`, `vase`, `potted plant`) e **Tesseract** (`por+eng`). Por padrão, o worker procura texto
+na foto inteira mesmo sem detectar um objeto. Os resultados
 ficam em `app.resultados_analise`/`app.deteccoes_analise` e são lidos por
 `GET /api/fotografias/{foto_id}/analise`, sem disparar inferência. O upload não espera a IA.
 
 - [Análise de imagens: fluxo, modelo, lease, configuração e segurança](docs/analise_imagens.md).
 - [Relatório de execução da Etapa 6](docs/relatorio_analise_imagens.md).
+- [Diagnóstico da leitura de etiquetas e caracteres isolados](docs/relatorio_diagnostico_ocr.md).
 
-Testes: **161 unitários** (23 raiz, 94 `auth-api`, 8 câmera, 36 worker) e **30 de integração**
+Na Etapa 6 original passaram **161 testes unitários** (23 raiz, 94 `auth-api`, 8 câmera, 36 worker) e **30 de integração**
 (9 autenticação/sensores, 9 fotografias, 12 análise), mais inferência **real** de YOLOv8 e
 Tesseract persistida e consultada pela API.
 
 ```powershell
 python -B scripts/inicializar_ambiente_local.py                      # gera .secrets/metadata-worker-password
+docker compose --profile infra-v2 up -d --wait metadata-db seaweedfs
+docker compose --profile tools build infra-validation
+python -B scripts/validar_infraestrutura.py                          # prepara fotos-dev e verifica gravação/leitura
 docker compose --profile tools build migracao-usuarios
-docker compose --profile tools run --rm --no-deps migracao-usuarios  # aplica 004 e define a senha do worker
+docker compose --profile tools run --rm --no-deps migracao-usuarios  # aplica as migrações pendentes
 docker compose --profile infra-v2 up -d --build --wait metadata-db seaweedfs auth-api analise-imagens
-python -B scripts/validar_analises.py                                # integração + worker real (amostras em .local/amostras-analise)
 ```
 
 A imagem do worker tem cerca de 2,7 GB (PyTorch CPU) e o primeiro build demora alguns minutos.

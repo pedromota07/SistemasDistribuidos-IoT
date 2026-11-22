@@ -24,7 +24,7 @@ sequenceDiagram
     loop a cada poucos segundos
         W->>P: reclamar tarefa (FOR UPDATE SKIP LOCKED, reserva com prazo)
         W->>S: GET original (reader) + conferir tamanho/SHA-256
-        W->>W: YOLOv8 (CPU) → se houver cup/vase/potted plant → Tesseract
+        W->>W: YOLOv8 (CPU) + Tesseract (v3: com ou sem cup/vase/potted plant)
         W->>P: TRANSAÇÃO: resultado + detecções + tarefa concluída (se ainda dono)
     end
     A->>API: GET /api/fotografias/{id}/analise
@@ -45,9 +45,9 @@ processo. Se o worker estiver parado, a tarefa espera; nada se perde.
 | Worker | `analise_imagens/configuracao.py` | Variáveis, limites, recusa de segredos de escrita/administração |
 | Worker | `analise_imagens/repositorio_analises.py` | Reconciliação, reclamação, conclusão condicionada, falha com backoff |
 | Worker | `analise_imagens/leitor_fotografias.py` | GET S3 com `reader`; confere tamanho e SHA-256 |
-| Worker | `analise_imagens/processador_imagens.py` | Valida a imagem; YOLO; OCR só com detecção relevante |
+| Worker | `analise_imagens/processador_imagens.py` | Valida a imagem; YOLO; OCR (v3: também sem detecção, `OCR_SEM_DETECCAO`); texto localizado atribuído à região |
 | Worker | `analise_imagens/deteccao_objetos.py` | YOLOv8 CPU, pesos conferidos por SHA-256, conversão de caixas |
-| Worker | `analise_imagens/reconhecimento_texto.py` | Tesseract por processo filho, TSV com confiança, tempo limite |
+| Worker | `analise_imagens/reconhecimento_texto.py` | Tesseract por processo filho, TSV com confiança, tempo limite; linhas candidatas e glifos grandes (v3) |
 | Worker | `analise_imagens/tarefas_analise.py` | Ciclo do worker, classificação de falhas, logs seguros |
 | Worker | `analise_imagens/main.py` | Laço, `--uma-vez`, `--verificar`, `--prova-real`, `--ocr-direto` |
 | Banco | `infra/postgres/migracoes/004_criar_analises.sql` | Tabelas, gatilhos, papel `metadata_worker` e privilégios |
@@ -64,8 +64,11 @@ processo. Se o worker estiver parado, a tarefa espera; nada se perde.
 - `app.deteccoes_analise`: `indice`, `classe`, `confianca` (0–1), caixa `x_min, y_min, x_max, y_max`
   em pixels da imagem armazenada, `estado_ocr`/`texto_ocr` da região.
 
-`estado_ocr` ∈ `nao_executado` (sem detecção relevante), `texto_encontrado`, `sem_texto`, `erro`.
-`sem_texto` não é erro.
+`estado_ocr` ∈ `nao_executado`, `texto_encontrado`, `sem_texto`, `erro`. `sem_texto` não é erro.
+Quando o estado é `nao_executado`, a API informa `motivo_ocr`: `sem_deteccao_relevante` (imagem
+inteira: o YOLO não encontrou classe de interesse e o worker roda com `OCR_SEM_DETECCAO=0`; na v3 o
+padrão é `1` e a imagem inteira sempre passa pelo OCR) ou `limite_regioes_ocr` (região além de
+`MAXIMO_REGIOES_OCR`). O motivo é derivado dessas duas únicas condições do worker; não há coluna nova.
 
 Gatilhos: `proteger_tarefa_analise` torna a tarefa concluída imutável;
 `sincronizar_estado_analise` (SECURITY DEFINER, `search_path` fixo) copia o estado da tarefa para
@@ -106,19 +109,75 @@ Erro de OCR em tentativa intermediária força nova tentativa. Na última, o res
 - Classes de interesse (nomes COCO): `cup`, `vase`, `potted plant`. Outras classes são descartadas.
 - Limiar `LIMIAR_CONFIANCA_YOLO` (padrão 0,35); `TAMANHO_INFERENCIA_YOLO` 640.
 - Caixas recortadas aos limites da imagem; caixas degeneradas ou não finitas descartadas.
-  Coordenadas sem aplicar a rotação EXIF.
-- Zero detecções é resultado válido: `concluido`, lista vazia, OCR `nao_executado`.
+- Desde a v2, a inferência roda na imagem **em pé** (tag EXIF `Orientation` aplicada); as caixas
+  são convertidas de volta e persistidas em pixels da imagem **armazenada**, como antes. Fotos de
+  celular chegam deitadas com `Orientation=6`: deitada, a cena composta de prova teve 0 detecções;
+  em pé, 4.
+- Zero detecções é resultado válido: `concluido`, lista vazia. Na v3 o OCR da imagem inteira roda
+  mesmo assim (`OCR_SEM_DETECCAO=1`); com `0`, o OCR fica `nao_executado` como na v1/v2.
 
 ## Tesseract
 
 - Tesseract 5.5.0 do sistema operacional da imagem, idiomas `por+eng` conferidos na partida
   (`tesseract --list-langs`).
-- Executado somente se houver pelo menos uma detecção relevante: imagem inteira e cada região
-  detectada (margem de 10%, até `MAXIMO_REGIOES_OCR`, padrão 10). Regiões pequenas são ampliadas 2×.
+- Imagem inteira: na v3, sempre (`OCR_SEM_DETECCAO=1`); na v1/v2, só com detecção relevante. Cada
+  região detectada (margem de 10%, até `MAXIMO_REGIOES_OCR`, padrão 10) é lida com `--psm 3`;
+  regiões pequenas são ampliadas 2×. Na v3 a região também recebe o texto das candidatas localizadas
+  na imagem inteira cujo centro está dentro da caixa (sem nova leitura).
 - Saída em TSV com confiança por palavra; palavras abaixo de `LIMIAR_CONFIANCA_OCR` (padrão 60)
   são descartadas. Isso eliminou ruído real (“5a eek:”) lido em folhagem.
 - Tempo limite por chamada (`TEMPO_LIMITE_OCR_SEGUNDOS`, padrão 20), saída limitada a 256 KiB e
   10 000 caracteres, uma thread por processo. Falha ou tempo excedido → `erro`, nunca texto inventado.
+
+### Fotografias de cena (pipeline v2)
+
+O Tesseract é um OCR de documentos. Em fotografias reais, `--psm 3` sobre a foto inteira ou sobre
+o recorte do objeto devolveu **zero palavras brutas** (antes de qualquer filtro) para uma etiqueta
+nítida "CACTO"; recortada só na linha, a mesma etiqueta foi lida com confiança 91–93. A v2:
+
+1. aplica a orientação EXIF antes do OCR (deitada, uma placa de prova virava `ALVWOL CL ALOT`
+   gravado como `texto_encontrado`);
+2. mantém o OCR da imagem inteira (`--psm 3`), com o lado maior limitado a 1600 px (mesmo texto
+   nas amostras medidas; em 12 MP o tempo caiu de ~18 s para ~3,5 s, abaixo do limite de 20 s);
+3. localiza **linhas candidatas** com OpenCV (gradiente morfológico, fechamento horizontal,
+   contornos com proporção e densidade de texto; até 24 linhas), recorta cada uma do original com
+   altura normalizada (~48 px) e lê todas numa **única** chamada `--psm 11` sobre uma montagem;
+4. aceita uma linha só se houver ao menos uma palavra com 3+ caracteres alfanuméricos acima de
+   `LIMIAR_CONFIANCA_OCR`; símbolos e sílabas soltas de textura (`|`, `=`, `Ao`, `xd`) não passam;
+5. acrescenta ao texto da imagem inteira apenas linhas que ainda não estão nele.
+
+O limiar de 60 **não** foi alterado: na falha investigada não havia palavra para descartar.
+Alternativas medidas e rejeitadas: reduzir o limiar (nada a recuperar), `--psm 11`/`--psm 6` na
+foto inteira (lixo, sem a palavra), candidatas em bloco com `--psm 6` (texto falso e até 66 s),
+uma chamada `--psm 7` por linha (estourava o tempo: carga de idiomas a cada processo).
+
+Limitações da v2 (as três últimas tratadas na v3, abaixo): texto muito pequeno (adesivo "EY …
+working world" com ~7 px de altura), manuscrito sobre papel pautado, palavra manuscrita grande
+("CASA"), letra isolada ("A", "P") e OCR condicionado à detecção de `cup`, `vase` ou `potted plant`.
+
+### Palavras grandes e caracteres isolados (pipeline v3)
+
+Diagnóstico completo: [relatório do diagnóstico do OCR](relatorio_diagnostico_ocr.md). Causa
+medida: na palavra manuscrita "CASA" e na letra "A" de fita, o Tesseract devolvia **zero palavras**
+com `--psm 3` (foto inteira e recorte do YOLO), e o localizador de linhas da v2 rejeitava a palavra
+(densidade de bordas 0,03–0,22 < 0,25; letras soltas com `w < 1,5·h`). Recortada, a mesma palavra é
+lida com confiança 95–96 em `--psm 6/7/8/11/13`; a letra, 96–97 em `--psm 7/8/10`. A v3 acrescenta:
+
+1. `localizar_glifos`: componentes de tinta (máximo RGB → limiar adaptativo → componentes
+   conexos) com geometria de letra, contraste ≥ 60 com o fundo ao redor, fundo uniforme (desvio ≤ 25),
+   altura ≥ 16 px e sem encostar na borda; glifos vizinhos formam uma palavra. No máximo 4 candidatas.
+2. Leitura da **máscara** dos glifos (tinta preta sobre branco, sem a vizinhança): palavra com
+   `--psm 7` e a mesma regra de plausibilidade das linhas (3+ alfanuméricos ≥ limiar).
+3. Glifo isolado: só se for grande (≥ 5 % do lado maior), com fundo muito uniforme (≤ 18) e sem
+   forma de letra vizinha; aceito apenas se `--psm 10` e `--psm 8` concordarem num caractere
+   maiúsculo ou dígito, ambos com confiança ≥ 85 e ≥ `LIMIAR_CONFIANCA_OCR`. Um falso "A" (94,6) numa mancha de sol no piso
+   motivou essas regras.
+4. OCR da imagem inteira também sem detecção relevante (`OCR_SEM_DETECCAO=1`, padrão).
+
+Custo: 1 a 4 chamadas extras curtas ao Tesseract (~0,3–0,5 s cada) e ~0,1–0,9 s de localização.
+`LIMIAR_CONFIANCA_OCR` continua 60. Limitações: "CACTO" a caneta em papel pautado (contraste 37–62,
+letras fragmentadas; o Tesseract lê no máximo `CACTI` com confiança 44) e o "P" pintado continuam
+sem leitura; texto muito pequeno segue dependendo do localizador de linhas.
 
 ## Rota de consulta
 
@@ -130,23 +189,27 @@ com valores fictícios:
   "foto_id": "6f1c2a7e-0000-4000-8000-000000000001",
   "estado_analise": "concluido",
   "estado_armazenamento": "armazenado",
-  "versao_pipeline": "yolov8s-coco-tesseract-v1",
+  "versao_pipeline": "yolov8s-coco-tesseract-v3",
   "tarefa": {"estado": "concluido", "tentativas": 1, "maximo_tentativas": 3,
              "criado_em": "2026-01-02T12:00:03.4Z", "iniciado_em": "2026-01-02T12:00:05.1Z",
              "concluido_em": "2026-01-02T12:00:08.6Z", "proxima_execucao": null,
              "erro_codigo": null, "reserva_expirada": false},
   "resultado": {"modelo": "yolov8s.pt", "modelo_sha256": "1f47…a78a", "limiar_confianca": 0.35,
                 "tamanho_inferencia": 640, "classes_interesse": ["cup", "vase", "potted plant"],
-                "largura": 640, "altura": 596, "estado_ocr": "texto_encontrado",
+                "largura": 640, "altura": 596, "estado_ocr": "texto_encontrado", "motivo_ocr": null,
                 "texto_ocr": "ESTUFA A\nLOTE 12 VASOS", "idiomas_ocr": "por+eng",
                 "versao_tesseract": "tesseract 5.5.0", "duracao_ms": 3537,
                 "concluido_em": "2026-01-02T12:00:08.6Z",
                 "deteccoes": [{"indice": 0, "classe": "potted plant", "confianca": 0.557,
                                "caixa": {"x_min": 227.0, "y_min": 177.3, "x_max": 266.8, "y_max": 212.8},
-                               "estado_ocr": "sem_texto", "texto_ocr": null}]}
+                               "estado_ocr": "sem_texto", "motivo_ocr": null, "texto_ocr": null}]}
 }
 ```
 
+A resposta descreve a versão configurada (`VERSAO_PIPELINE_ANALISE`): `estado_analise` vem da
+tarefa **dessa** versão (o campo `app.fotografias.estado_analise` acompanha a tarefa alterada por
+último, de qualquer versão). Foto armazenada ainda sem tarefa da versão aparece como `pendente`
+até a reconciliação do worker.
 `tarefa` é `null` se a foto ainda não foi confirmada; `resultado` é `null` até a conclusão.
 `reserva_expirada: true` indica que um worker caiu e a tarefa aguarda retomada. A resposta não
 contém chave S3, dono da reserva, credenciais ou EXIF. 401 sem JWT válido; 404 para foto
@@ -168,10 +231,30 @@ inexistente; 422 para UUID malformado. A rota apenas lê o banco.
 
 `VERSAO_PIPELINE_ANALISE` (API e worker), `LIMIAR_CONFIANCA_YOLO`, `TAMANHO_INFERENCIA_YOLO`,
 `CLASSES_INTERESSE`, `IDIOMAS_OCR`, `TEMPO_LIMITE_OCR_SEGUNDOS`, `LIMIAR_CONFIANCA_OCR`,
-`MAXIMO_REGIOES_OCR`, `DURACAO_RESERVA_SEGUNDOS`, `MAXIMO_TENTATIVAS_ANALISE`, `THREADS_INFERENCIA`,
+`MAXIMO_REGIOES_OCR`, `OCR_SEM_DETECCAO` (`1`/`0`, padrão `1`), `DURACAO_RESERVA_SEGUNDOS`, `MAXIMO_TENTATIVAS_ANALISE`, `THREADS_INFERENCIA`,
 `ESPERA_BASE_RETENTATIVA_SEGUNDOS`, `ESPERA_MAXIMA_RETENTATIVA_SEGUNDOS`,
 `INTERVALO_OCIOSIDADE_SEGUNDOS`, `INTERVALO_RECONCILIACAO_SEGUNDOS`. Secret novo
 `.secrets/metadata-worker-password` (gerado por `scripts/inicializar_ambiente_local.py`).
+
+## Versões e reprocessamento
+
+| Versão | Mudança |
+| --- | --- |
+| `yolov8s-coco-tesseract-v1` | YOLO e OCR sobre os pixels armazenados; OCR `--psm 3` na imagem inteira e nas regiões |
+| `yolov8s-coco-tesseract-v2` | Orientação EXIF antes de YOLO e OCR (caixas persistidas no espaço armazenado); linhas candidatas; lado do OCR limitado a 1600 px |
+| `yolov8s-coco-tesseract-v3` | Glifos grandes (palavras e caracteres isolados); OCR também sem detecção relevante; texto localizado atribuído à região. YOLO inalterado |
+
+A versão é definida **uma vez** no Compose (`x-versao-pipeline-analise`) e repassada à API e ao
+worker; `tests/test_configuracao_infraestrutura.py` falha se os padrões do código divergirem.
+Mudar a versão não apaga nada: na partida, a reconciliação cria uma tarefa da nova versão para cada
+foto armazenada (`ON CONFLICT DO NOTHING`), e os resultados antigos ficam intactos e consultáveis
+configurando a API com a versão anterior. Em 20/11/2026, as 6 fotos do banco `agricultura` foram
+reprocessadas na v2 (uma tentativa cada); os resultados v1 continuaram idênticos (mesmo hash).
+
+Em 22/11/2026 o padrão passou a `…-v3`, mas o worker e a API em execução **não** foram recriados:
+o banco `agricultura` continua só com tarefas v1/v2. Ao recriá-los (`up -d --build`), a reconciliação
+criará uma tarefa v3 para **cada** foto armazenada. Para reprocessar só fotos escolhidas, siga o
+procedimento do [relatório do diagnóstico do OCR](relatorio_diagnostico_ocr.md#procedimento-seguro-de-reprocessamento).
 
 ## Operação
 
@@ -184,11 +267,16 @@ variável no Compose; os checksums das migrações anteriores permanecem intacto
 Na revisão para versionamento, os 13 testes de integração de análises passaram em
 um banco de prova exclusivo. O teste adicional verifica limites diferentes de 3,
 preservação de tarefas existentes e encerramento após o número configurado de
-tentativas. Essa revisão não aplicou a migração ao banco `agricultura` nem
-reimplantou os serviços existentes.
+tentativas.
+
+Em 20/11/2026 a 005 foi aplicada ao banco `agricultura` (002–004 conferidas). Até então, os
+contêineres em execução eram anteriores ao código que grava `maximo_tentativas`; com o código atual
+sem a 005, o worker cai na reconciliação (`permission denied for table tarefas_analise`) e o upload
+falharia pelo mesmo motivo. Antes de implantar uma versão nova, confira `app.migracoes`.
 
 ```powershell
 python -B scripts/inicializar_ambiente_local.py                       # cria metadata-worker-password
+docker compose --profile infra-v2 up -d --wait metadata-db seaweedfs
 docker compose --profile tools build migracao-usuarios
 docker compose --profile tools run --rm --no-deps migracao-usuarios   # aplica 004/005 e define a senha do worker
 docker compose --profile infra-v2 up -d --build --wait metadata-db seaweedfs auth-api analise-imagens
