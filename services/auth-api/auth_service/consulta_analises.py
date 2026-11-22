@@ -10,6 +10,11 @@ from auth_service.banco_dados import conectar_banco
 from auth_service.repositorio_fotografias import versao_pipeline_configurada
 
 EstadoOcr = Literal["nao_executado", "texto_encontrado", "sem_texto", "erro"]
+# Por que o OCR não foi executado (somente quando estado_ocr = nao_executado). Derivado de
+# invariantes do worker: a imagem inteira só fica sem OCR quando o YOLO não encontrou classe
+# de interesse E o worker roda com OCR_SEM_DETECCAO=0 (na v3 o padrão é 1: OCR sempre); uma
+# região só fica sem OCR quando excede MAXIMO_REGIOES_OCR.
+MotivoOcr = Literal["sem_deteccao_relevante", "limite_regioes_ocr"]
 
 
 def utc_texto(valor):
@@ -29,6 +34,7 @@ class DeteccaoPublica(BaseModel):
     confianca: float
     caixa: Caixa
     estado_ocr: EstadoOcr
+    motivo_ocr: MotivoOcr | None = None
     texto_ocr: str | None
 
 
@@ -41,6 +47,7 @@ class ResultadoPublico(BaseModel):
     largura: int
     altura: int
     estado_ocr: EstadoOcr
+    motivo_ocr: MotivoOcr | None = None
     texto_ocr: str | None
     idiomas_ocr: str | None
     versao_tesseract: str | None
@@ -86,6 +93,8 @@ class RepositorioConsultaAnalises:
     def obter(self, foto_id):
         """Devolve None se a fotografia não existe; sem colunas internas (chave S3, dono da reserva)."""
         with self.conexao() as conexao:
+            # O worker pode concluir entre os SELECTs de tarefa, resultado e detecções.
+            conexao.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             foto = conexao.execute(
                 "SELECT foto_id, estado_analise, estado_armazenamento FROM app.fotografias WHERE foto_id=%s",
                 (foto_id,)).fetchone()
@@ -114,11 +123,24 @@ class RepositorioConsultaAnalises:
 def montar_analise(foto, tarefa, resultado, deteccoes, versao_pipeline):
     publico = None
     if resultado:
-        publico = ResultadoPublico(**dict(resultado), deteccoes=[DeteccaoPublica(
-            indice=d["indice"], classe=d["classe"], confianca=round(float(d["confianca"]), 4),
-            caixa=Caixa(x_min=d["x_min"], y_min=d["y_min"], x_max=d["x_max"], y_max=d["y_max"]),
-            estado_ocr=d["estado_ocr"], texto_ocr=d["texto_ocr"]) for d in deteccoes])
-    return AnalisePublica(foto_id=foto["foto_id"], estado_analise=foto["estado_analise"],
+        publico = ResultadoPublico(
+            **dict(resultado),
+            motivo_ocr="sem_deteccao_relevante" if resultado["estado_ocr"] == "nao_executado" else None,
+            deteccoes=[DeteccaoPublica(
+                indice=d["indice"], classe=d["classe"], confianca=round(float(d["confianca"]), 4),
+                caixa=Caixa(x_min=d["x_min"], y_min=d["y_min"], x_max=d["x_max"], y_max=d["y_max"]),
+                estado_ocr=d["estado_ocr"], texto_ocr=d["texto_ocr"],
+                motivo_ocr="limite_regioes_ocr" if d["estado_ocr"] == "nao_executado" else None) for d in deteccoes])
+    # fotografias.estado_analise acompanha a tarefa alterada por último, de QUALQUER versão.
+    # A resposta descreve a versão consultada: vale o estado da tarefa dela; foto armazenada
+    # ainda sem tarefa desta versão aguarda a reconciliação do worker (pendente).
+    if tarefa:
+        estado_analise = tarefa["estado"]
+    elif foto["estado_armazenamento"] == "armazenado":
+        estado_analise = "pendente"
+    else:
+        estado_analise = foto["estado_analise"]
+    return AnalisePublica(foto_id=foto["foto_id"], estado_analise=estado_analise,
                           estado_armazenamento=foto["estado_armazenamento"], versao_pipeline=versao_pipeline,
                           tarefa=TarefaPublica(**dict(tarefa)) if tarefa else None, resultado=publico)
 

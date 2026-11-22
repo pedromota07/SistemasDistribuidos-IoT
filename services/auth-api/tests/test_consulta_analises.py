@@ -57,7 +57,7 @@ class TestConsultaAnalises(unittest.TestCase):
     def registrar(self, estado_analise, tarefa_dados=None, resultado=None, deteccoes=()):
         foto_id = str(uuid.uuid4())
         foto = {"foto_id": foto_id, "estado_analise": estado_analise, "estado_armazenamento": "armazenado"}
-        self.repositorio.dados[foto_id] = montar_analise(foto, tarefa_dados, resultado, list(deteccoes), "yolov8s-coco-tesseract-v1")
+        self.repositorio.dados[foto_id] = montar_analise(foto, tarefa_dados, resultado, list(deteccoes), "yolov8s-coco-tesseract-v2")
         return foto_id
 
     def test_401_sem_token_invalido_e_token_de_servico(self):
@@ -106,3 +106,30 @@ class TestConsultaAnalises(unittest.TestCase):
         self.assertTrue(corpo["resultado"]["concluido_em"].endswith("Z"))
         for interno in ("chave_objeto", "dono_reserva", "processado_por", "originais/", "reserva_expira_em"):
             self.assertNotIn(interno, resposta.text)
+        self.assertEqual((corpo["resultado"]["motivo_ocr"], deteccao["motivo_ocr"]), (None, None))
+
+    def test_motivo_de_ocr_nao_executado_e_identificavel(self):
+        resultado = {"modelo": "yolov8s.pt", "modelo_sha256": "a" * 64, "limiar_confianca": 0.35, "tamanho_inferencia": 640,
+                     "classes_interesse": ["cup"], "largura": 250, "altura": 96, "estado_ocr": "nao_executado",
+                     "texto_ocr": None, "idiomas_ocr": None, "versao_tesseract": None, "duracao_ms": 70,
+                     "concluido_em": AGORA}
+        foto_id = self.registrar("concluido", tarefa("concluido", concluido_em=AGORA), resultado)
+        corpo = self.cliente.get(f"/api/fotografias/{foto_id}/analise", headers=self.cabecalho(self.cliente_humano)).json()
+        self.assertEqual((corpo["resultado"]["estado_ocr"], corpo["resultado"]["motivo_ocr"]),
+                         ("nao_executado", "sem_deteccao_relevante"))
+        resultado.update(estado_ocr="sem_texto", idiomas_ocr="por+eng")
+        acima_do_limite = {"indice": 10, "classe": "cup", "confianca": 0.4, "x_min": 1, "y_min": 1, "x_max": 9, "y_max": 9,
+                           "estado_ocr": "nao_executado", "texto_ocr": None}
+        foto_id = self.registrar("concluido", tarefa("concluido", concluido_em=AGORA), resultado, [acima_do_limite])
+        corpo = self.cliente.get(f"/api/fotografias/{foto_id}/analise", headers=self.cabecalho(self.cliente_humano)).json()
+        self.assertEqual(corpo["resultado"]["motivo_ocr"], None)
+        self.assertEqual(corpo["resultado"]["deteccoes"][0]["motivo_ocr"], "limite_regioes_ocr")
+
+    def test_estado_descreve_a_versao_consultada_e_nao_outra(self):
+        # fotografias.estado_analise = "concluido" veio da v1; a versão consultada ainda não tem tarefa.
+        foto_id = self.registrar("concluido", None)
+        corpo = self.cliente.get(f"/api/fotografias/{foto_id}/analise", headers=self.cabecalho(self.cliente_humano)).json()
+        self.assertEqual((corpo["estado_analise"], corpo["tarefa"], corpo["resultado"]), ("pendente", None, None))
+        foto_id = self.registrar("concluido", tarefa("processando", iniciado_em=AGORA))
+        corpo = self.cliente.get(f"/api/fotografias/{foto_id}/analise", headers=self.cabecalho(self.cliente_humano)).json()
+        self.assertEqual(corpo["estado_analise"], "processando")
