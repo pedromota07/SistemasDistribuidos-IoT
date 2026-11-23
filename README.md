@@ -1,5 +1,7 @@
 # Sistema Distribuído de Monitoramento IoT
 
+> **Atualização de desenvolvimento (23/11/2026):** o produtor de câmera está migrando de MinIO para **SeaweedFS único**, em PR própria. O código novo preserva o evento MQTT, usa credenciais S3 de privilégio mínimo e mantém intactos volumes MinIO antigos. **Não equivale a implantação no computador do anfitrião**. Guia atual: [retirada MinIO](docs/retirada_minio.md) e [publicação/deploy](docs/guia_publicacao_deploy_equipe.md). As seções abaixo sobre MinIO descrevem **etapas históricas**, não a configuração da nova PR.
+
 ## Acessar a mesma base em equipe
 
 Um computador da equipe hospeda a API, o PostgreSQL, o SeaweedFS e o worker. Quem estiver em
@@ -385,7 +387,7 @@ docker compose ps -a
 Após a inicialização, InfluxDB e MinIO devem apresentar `healthy`, Mosquitto deve estar em execução, e `minio-init` deve terminar com código 0. O helper aguarda o healthcheck do MinIO, cria `fotos` se necessário e aplica a política privada. Sua execução pode ser repetida sem apagar o bucket ou seus objetos:
 
 ```powershell
-docker compose run --rm --no-deps minio-init
+# Comando legado descontinuado: minio-init removido do Compose atual.
 ```
 
 No InfluxDB, entre com `INFLUXDB_USERNAME` e `INFLUXDB_PASSWORD` e confira o bucket `sensores` na organização configurada. No console MinIO, use `MINIO_ROOT_USER` e `MINIO_ROOT_PASSWORD` e confira `fotos`. Leia esses valores somente no `.env` local.
@@ -512,7 +514,9 @@ Os testes validam assinatura, expiração, escopos, recusas de token ou cliente 
 
 **Limites:** esse fluxo não autentica pessoas e não protege automaticamente MQTT, MinIO ou InfluxDB. A API protegida atual é uma rota demonstrativa. Para login humano, será necessário um provedor OIDC com Authorization Code + PKCE. A versão local utiliza HTTP restrito a `127.0.0.1`, sem TLS, revogação de tokens, rotação automatizada de chaves ou controle de tentativas. Não deve ser exposta diretamente à internet.
 
-## Etapa 4 — Imagens no MinIO e metadados MQTT
+## Etapa 4 histórica — Imagens no MinIO e metadados MQTT (substituída pelo SeaweedFS)
+
+> Os comandos e resultados do MinIO nesta seção são registros de 16/11/2026. **Não execute os comandos de inicialização/reinício do MinIO no projeto novo**. A câmera atual usa SeaweedFS e o teste integrado atualizado está em `services/camera-producer/README.md`.
 
 O serviço `camera-producer` gera uma cena sintética JPEG ou lê uma fotografia JPEG/PNG local, envia a imagem para o bucket privado `fotos` e somente após o upload confirmado publica os metadados no tópico `cameras/<camera_id>/capturas` com QoS 1. O evento inclui `event_id`, `camera_id`, horário UTC de captura, `object_key`, bucket, MIME, tamanho em bytes e SHA-256. O horário da captura permitirá relacionar a imagem às leituras do sensor em uma etapa posterior.
 
@@ -523,7 +527,7 @@ docker compose up -d --build camera-producer
 docker compose logs -f camera-producer
 docker compose exec mosquitto mosquitto_sub -h localhost -t 'cameras/+/capturas' -v -C 2
 docker compose exec -T camera-producer python -m unittest discover -s tests -v
-python -u scripts/test_camera_e2e.py --persistence
+python -B scripts/test_camera_e2e.py --executar  # teste atual em projeto isolado
 ```
 
 O teste integrado utiliza identificadores exclusivos de câmera, sem alterar o serviço principal. Confere dois JPEGs sintéticos e um PNG carregado do diretório local, upload ao MinIO, anúncios MQTT, SHA-256, tamanho, MIME e acesso anônimo negado. Com `--persistence`, reinicia o MinIO e reinicializa o bucket. Na limpeza, exclui **somente os prefixos S3 temporários criados pelo teste**, preservando as fotografias da câmera principal.
@@ -539,7 +543,7 @@ Para interromper a produção periódica e evitar acúmulo de arquivos no MinIO:
 Com os serviços iniciados:
 
 ```powershell
-python -u scripts/test_infra.py --persistence
+python -B scripts/test_infra.py  # diagnóstico atual, somente leitura
 ```
 
 O teste valida a configuração, o estado dos serviços, os healthchecks do InfluxDB e do MinIO, a saída do helper, a rede compartilhada, os volumes e os vínculos de portas em loopback. Em seguida:

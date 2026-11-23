@@ -1,1 +1,1 @@
-"""Produtor de imagens e metadados via MinIO e MQTT."""
+"""Produtor de imagens no SeaweedFS e eventos de captura via MQTT."""

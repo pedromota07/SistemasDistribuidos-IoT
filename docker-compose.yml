@@ -46,23 +46,26 @@ services:
       - sd-net
 
   camera-producer:
+    # Opt-in: evita capturas e objetos retidos em um "up" geral da infraestrutura.
+    profiles: [camera]
     build:
       context: ./services/camera-producer
     depends_on:
       mosquitto:
         condition: service_healthy
-      minio-init:
-        condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
     environment:
       MQTT_HOST: mosquitto
       MQTT_PORT: 1883
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Configure MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Configure MINIO_ROOT_PASSWORD}
+      ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
+      CAMERA_BUCKET: ${BUCKET_FOTOGRAFIAS_PROTEGIDAS:-${BUCKET_FOTOGRAFIAS:-fotos-dev}}
+      BUCKET_FOTOGRAFIAS_PROTEGIDAS: ${BUCKET_FOTOGRAFIAS_PROTEGIDAS:-}
       CAMERA_ID: ${CAMERA_ID:-camera-01}
       CAMERA_SOURCE: ${CAMERA_SOURCE:-simulated}
       CAMERA_INTERVAL_SECONDS: ${CAMERA_INTERVAL_SECONDS:-15}
       CAMERA_INPUT_FILE: ${CAMERA_INPUT_FILE:-/input/foto.jpg}
+    secrets: [seaweed_escrita_fotografias, seaweed_leitura_fotografias]
     volumes:
       - ./camera-input:/input:ro
     security_opt:
@@ -73,6 +76,7 @@ services:
     restart: unless-stopped
     networks:
       - sd-net
+      - infra-v2-net
 
   sensor-ingestor:
     build:
@@ -178,44 +182,6 @@ services:
     networks:
       - sd-net
 
-  minio:
-    # Distribuicao comunitaria; origem e limites documentados em docs/decisoes.md.
-    image: ghcr.io/intikhab49/minio-from-source:RELEASE.2025-10-15T17-29-55Z@sha256:1025a6dd8452e6fe8d3fdf16dbce7c18f8417acd22e5abd7376d8322aee5edab
-    command: server /data --console-address ":9001"
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Configure MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Configure MINIO_ROOT_PASSWORD}
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/minio/health/ready"]
-      interval: 15s
-      timeout: 5s
-      start_period: 25s
-      retries: 8
-    restart: unless-stopped
-    networks:
-      - sd-net
-
-  minio-init:
-    image: ghcr.io/intikhab49/minio-from-source:RELEASE.2025-10-15T17-29-55Z@sha256:1025a6dd8452e6fe8d3fdf16dbce7c18f8417acd22e5abd7376d8322aee5edab
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: ["/bin/sh", "/init.sh"]
-    volumes:
-      - ./infra/minio/init.sh:/init.sh:ro
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Configure MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Configure MINIO_ROOT_PASSWORD}
-    healthcheck:
-      disable: true
-    restart: "no"
-    networks:
-      - sd-net
 
   # Infraestrutura nova opt-in. Nao migra nem depende dos servicos legados.
   seaweedfs:
@@ -465,7 +431,6 @@ volumes:
   mosquitto_data:
   influxdb_data:
   influxdb_config:
-  minio_data:
 
 networks:
   infra-v2-net:

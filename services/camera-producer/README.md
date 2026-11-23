@@ -1,37 +1,40 @@
-# Serviço de câmera — Etapa 4
+# Serviço de câmera — SeaweedFS + MQTT
 
-O `camera-producer` produz uma imagem, armazena o conteúdo no bucket **privado** `fotos` do MinIO e, **somente depois do upload confirmado**, publica um evento JSON pelo MQTT com QoS 1 no tópico `cameras/<camera_id>/capturas`.
+O `camera-producer` grava fotografias sintéticas ou arquivos JPEG/PNG num **bucket privado do SeaweedFS** e publica o evento de captura no Mosquitto **somente depois de validar os bytes armazenados**. O armazenamento MinIO não é utilizado.
 
-## Fontes de captura
+## Fontes e limites
 
-- `CAMERA_SOURCE=simulated` (padrão): gera uma cena sintética JPEG de 640×360 pixels, com identificador e data/hora UTC na imagem. É uma simulação didática, **não uma fotografia de webcam**.
-- `CAMERA_SOURCE=file`: lê uma fotografia JPEG ou PNG já existente em `camera-input/foto.jpg` no host. O diretório é montado somente para leitura em `/input` no container e está excluído do Git. Valida se o conteúdo é realmente uma imagem e limita a 8 MiB.
+- `CAMERA_SOURCE=simulated`: cena JPEG sintética 640×360, com data e ID da câmera (não é a webcam física).
+- `CAMERA_SOURCE=file`: lê um JPEG/PNG de `camera-input/` montado em `/input` somente leitura, com validação Pillow.
+- Até 8 MiB por imagem. O horário do evento é o da captura/leitura e mantém UTC explícito.
 
-O acesso à webcam nativa do Windows não está implementado nesta etapa, pois o Docker Desktop não disponibiliza automaticamente a câmera física ao container. O módulo de captura pode ser substituído futuramente por uma integração com o hardware.
+## Configuração e privilégios
 
-## Configuração
-
-As variáveis opcionais do `.env` são:
+A câmera está no perfil Docker Compose **opt-in `camera`**, nas redes `sd-net` (MQTT) e `infra-v2-net` (SeaweedFS). A API permanece independente.
 
 | Variável | Padrão | Finalidade |
 | --- | --- | --- |
-| `CAMERA_ID` | `camera-01` | Identificador único da fonte |
+| `CAMERA_ID` | `camera-01` | ID da câmera |
 | `CAMERA_SOURCE` | `simulated` | `simulated` ou `file` |
-| `CAMERA_INTERVAL_SECONDS` | `15` | Pausa após publicação confirmada |
-| `CAMERA_INPUT_FILE` | `/input/foto.jpg` | Caminho interno no container |
+| `CAMERA_INTERVAL_SECONDS` | `15` | Intervalo entre capturas |
+| `CAMERA_INPUT_FILE` | `/input/foto.jpg` | Caminho no contêiner |
+| `CAMERA_BUCKET` | Bucket protegido se configurado; senão bucket legado do SeaweedFS | Destino da câmera |
+| `BUCKET_FOTOGRAFIAS_PROTEGIDAS` | Vazio antes do corte | Exige `VersionId` real quando ativo |
 
-A alteração exige recriar o container: `docker compose up -d --force-recreate camera-producer`. Em modo `file`, coloque sua fotografia em `camera-input/foto.jpg` antes de iniciar. Para um PNG, configure também `CAMERA_INPUT_FILE=/input/foto.png` e coloque o arquivo correspondente na pasta `camera-input`. **Não envie fotografias reais ao GitHub**.
+A câmera recebe **somente** `seaweed_escrita_fotografias` (PUT) e `seaweed_leitura_fotografias` (GET/validação) via Docker secrets. Ela não recebe `seaweed_s3` administrativo nem credenciais PostgreSQL/JWT. Não configura buckets nem políticas. O bucket precisa existir e as permissões devem ser preparadas em uma implantação autorizada.
 
-## Contrato de evento
+O upload usa `If-None-Match: *` para não sobrescrever a chave existente. Recuperação de PUT com resposta perdida só é aceita se os bytes, o tamanho, os metadados e a identidade do evento no objeto coincidirem. No bucket protegido, exige um `VersionId` real. **Quando uma versão diferente substitui a versão atual, a câmera não trata o GET atual como confirmação do evento**.
 
-Exemplo ilustrativo:
+## Contrato MQTT
+
+Tópico `cameras/<camera_id>/capturas`, QoS 1. Exemplo de evento:
 
 ```json
 {
   "event_id": "b491eb99-0a3d-4f76-ab79-26b4d87cd975",
   "camera_id": "camera-01",
   "timestamp": "2026-11-16T13:12:01.003Z",
-  "bucket": "fotos",
+  "bucket": "fotos-dev",
   "object_key": "cameras/camera-01/2026/11/16/b491eb99-0a3d-4f76-ab79-26b4d87cd975.jpg",
   "content_type": "image/jpeg",
   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -40,28 +43,34 @@ Exemplo ilustrativo:
 }
 ```
 
-O evento real contém SHA-256 hexadecimal de 64 caracteres e tamanho exato. O `timestamp` representa o instante da **captura** em UTC, não o horário do upload ou do recebimento MQTT. O caminho contém câmera, data e UUID, permitindo rastrear a fotografia sem expor o conteúdo publicamente. O `event_id` e o `sha256` permitem verificar integridade e deduplicar eventos em módulos futuros.
+`version_id` é campo **opcional**, adicionado quando o gateway informa a versão (obrigatório no modo protegido). O valor `sha256` do exemplo é ilustrativo; no evento real é calculado sobre os bytes. O consumidor de MQTT deve aceitar campos adicionais e deduplicar por `event_id`.
 
-## Executar e testar
+**Limite conhecido:** eventos de câmera não são automaticamente linhas da tabela `app.fotografias` nem geram tarefa YOLO/OCR. A API de upload e o worker continuam com o próprio fluxo transacional, com autenticação administrativa. Integrar eventos MQTT ao PostgreSQL é uma tarefa separada, não coberta pela retirada do MinIO.
 
-Na raiz:
+## Validar sem mexer nos dados existentes
+
+No repositório, para validar o contrato e a integração no projeto descartável:
 
 ```powershell
-docker compose up -d --build camera-producer
-docker compose logs -f camera-producer
-docker compose exec mosquitto mosquitto_sub -h localhost -t 'cameras/+/capturas' -v -C 2
-docker compose exec -T camera-producer python -m unittest discover -s tests -v
-python -u scripts/test_camera_e2e.py --persistence
+docker compose --profile infra-v2 --profile tools config --quiet
+docker compose --profile tools build infra-validation
+docker compose --profile tools run --rm --no-deps infra-validation
+python -B scripts/test_camera_e2e.py --executar
 ```
 
-O teste integrado inicia **câmeras temporárias com identificadores exclusivos**, sem alterar a câmera principal. Ele recebe duas mensagens JPEG sintéticas e uma mensagem PNG obtida de um arquivo de teste local, recupera os bytes armazenados no MinIO, compara SHA-256, tamanho e tipo MIME e verifica HTTP 403 para acessos anônimos. Com `--persistence`, reinicia o MinIO e executa novamente `minio-init`. Ao encerrar, remove apenas os prefixos S3 criados para os testes e o PNG temporário; **nunca remove objetos da câmera principal**.
+O E2E cria um projeto Compose **novo**, com SeaweedFS e Mosquitto próprios e um bucket de laboratório com Object Lock COMPLIANCE de um dia, captura duas imagens sintéticas, verifica MQTT, VersionId real, integridade e acesso anônimo negado. **Os volumes do laboratório são preservados para auditoria** e os contêineres do teste são parados ao final. Não executa no projeto principal.
 
-Para interromper a geração contínua e evitar acúmulo no volume: `docker compose stop camera-producer`.
+Para iniciar o serviço real depois da aprovação do corte:
 
-## Consistência e segurança
+```powershell
+docker compose --profile infra-v2 --profile camera up -d --build --no-deps camera-producer
+docker compose --profile infra-v2 --profile camera logs --tail=100 camera-producer
+```
 
-- O upload S3 é feito antes do anúncio MQTT. Se houver falha temporária de MinIO, o mesmo conteúdo e chave serão reenviados após espera crescente; se houver falha MQTT, o mesmo evento será publicado novamente.
-- O MinIO usa os mecanismos de acesso privado do bucket, sem concessão de ACL pública. O serviço não expõe portas e roda sem privilégios de root.
-- **Limite conhecido:** em caso de encerramento do processo após upload e antes do anúncio MQTT, pode existir um objeto sem evento correspondente (*órfão*). Não há fila persistente para retomar essa publicação após reinício. Essa melhoria poderá ser feita se o escopo da disciplina exigir garantias mais fortes.
-- Nesta etapa, o produtor utiliza temporariamente as credenciais administrativas do MinIO do `.env` local. Antes de uso externo, criar uma conta S3 dedicada, com permissão somente de escrita no prefixo necessário, e manter as credenciais fora do Git.
-- O módulo não implementa reconhecimento de imagem, YOLO, Tesseract, detecção de objetos ou correlação temporal; são etapas posteriores.
+O exemplo com `--no-deps` pressupõe Mosquitto e SeaweedFS já saudáveis no mesmo projeto. **Não execute antes de confirmar o bucket e as permissões no computador anfitrião**. Interrompa a produção contínua quando não for necessária com `docker compose --profile camera stop camera-producer`. O perfil `camera` não inicia automaticamente ao subir apenas `infra-v2`, evitando ocupar o armazenamento protegido sem solicitação.
+
+## Dados antigos e disponibilidade
+
+A retirada dos serviços MinIO do novo Compose não apaga arquivos ou volumes MinIO antigos. **Nenhuma migração retroativa foi executada**. Antes de desligar uma implantação que possua fotos no MinIO, inventariar cada objeto, realizar backup e planejar cópia verificada para o SeaweedFS. Consulte `docs/retirada_minio.md`.
+
+Se a câmera parar depois do upload e antes da publicação, o evento pode ficar órfão; se o MQTT confirmar em dúvida, uma publicação pode ser repetida. QoS 1 não equivale a exatamente uma vez. Não há fila local persistente para reemissão após reinício.

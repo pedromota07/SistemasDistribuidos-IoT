@@ -12,9 +12,12 @@ TIPOS = {"image/jpeg": "jpg", "image/png": "png"}
 
 
 def criar_metadados(camera_id: str, momento: datetime, imagem: bytes,
-                   content_type: str, origem: str, event_id: str | None = None) -> dict:
+                   content_type: str, origem: str, event_id: str | None = None,
+                   bucket: str = "fotos-dev") -> dict:
     if not IDENTIFICADOR.fullmatch(camera_id):
         raise ValueError("Identificador de camera invalido.")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket):
+        raise ValueError("Bucket de fotografias invalido.")
     if momento.tzinfo is None or momento.utcoffset() is None:
         raise ValueError("Captura deve possuir fuso horario.")
     if content_type not in TIPOS:
@@ -31,7 +34,7 @@ def criar_metadados(camera_id: str, momento: datetime, imagem: bytes,
         "event_id": event_id,
         "camera_id": camera_id,
         "timestamp": momento.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-        "bucket": "fotos",
+        "bucket": bucket,
         "object_key": object_key,
         "content_type": content_type,
         "sha256": hashlib.sha256(imagem).hexdigest(),

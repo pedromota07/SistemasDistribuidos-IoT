@@ -46,9 +46,13 @@ Caso a branch seja incorporada à `main` após revisão, basta `git switch main`
 
 **Atenção:** após o primeiro upload protegido, não realizar rollback para uma API que ignore `VersionId`. A aplicação antiga pode devolver a versão mais recente incorreta.
 
-## 5. MinIO e câmera legada
+## 5. Segunda PR — câmera no SeaweedFS, sem MinIO
 
-A retirada do MinIO é uma mudança **separada**: o `camera-producer` ainda usa o bucket `fotos` no MinIO e publica a referência via MQTT. Não remova os serviços ou volumes enquanto não houver substituto integrado ao SeaweedFS, teste da publicação MQTT e inventário dos arquivos antigos. A futura mudança de código também exigirá ajuste do runtime de cada anfitrião.
+A branch `feat/camera-seaweedfs-sem-minio` sucede `feat/fotografias-protegidas-ocr-v3`, com alterações separadas para câmera, Docker Compose, testes e documentação. O código deixa de utilizar os serviços `minio` e `minio-init`, mas **não remove os objetos/volumes MinIO antigos**. O produtor MQTT agora grava no SeaweedFS com credenciais S3 limitadas, PUT condicional e conferência SHA-256.
+
+A câmera depende de Mosquitto e SeaweedFS saudáveis. Antes de ativá-la em um anfitrião existente, inventariar o volume MinIO legado, garantir backup/recuperação e aprovar o bucket de destino e permissões. O envio direto S3 da câmera não cadastra automaticamente a fotografia no PostgreSQL, nem inicia YOLO/OCR. Consulte [retirada do MinIO](retirada_minio.md).
+
+**Ordem das PRs:** primeiro revisar/mesclar a proteção das fotografias; depois a migração da câmera. Quem executar `git pull` na `main` somente receberá as alterações depois do merge correspondente.
 
 ## 6. Segurança
 

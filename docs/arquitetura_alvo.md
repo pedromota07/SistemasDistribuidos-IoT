@@ -1,5 +1,7 @@
 # Arquitetura atual e evolução planejada
 
+> **Atualização em PR de 23/11/2026:** o novo código do `camera-producer` escreve no SeaweedFS em vez de MinIO, sem alterar o contrato MQTT de captura. Os serviços `minio`/`minio-init` saem do Compose novo; volumes com fotografias antigas ficam intocados até inventário e cópia autorizada. Fotos da câmera ainda não alimentam automaticamente `app.fotografias`/YOLO. As descrições abaixo relativas a MinIO e à Etapa 2 são históricas. Leia [retirada do MinIO](retirada_minio.md).
+
 Data: 18/11/2026. Base: [diagnóstico local](diagnostico_repositorio.md).
 Atualização em 19/11/2026: SeaweedFS/PostgreSQL, autenticação humana, o adaptador remoto somente leitura (Etapa 4) o envio/leitura autenticados de fotografias com EXIF (Etapa 5) e a análise assíncrona com YOLOv8/Tesseract (Etapa 6) estão implementados. A conexão real com o InfluxDB do professor está **pendente de URL/organização/bucket/token/rede**; foi validada apenas com fixture e servidor HTTP local de teste. Consulta integrada por período e Nginx continuam propostas. Consulte [autenticação](autenticacao.md), [consulta de sensores](consulta_sensores.md) e [fotografias](fotografias.md).
 
@@ -91,8 +93,8 @@ flowchart LR
     LS[Simulador local legado] --> M[Mosquitto legado]
     M --> LI[Ingestor legado]
     LI --> LD[(InfluxDB local de testes)]
-    C[Câmera legada] --> MI[(MinIO legado preservado)]
-    C -->|metadados de captura| M
+    C[Câmera] -->|PUT condicional + GET conferido| S
+    C -->|metadados de captura + VersionId opcional| M
 ```
 
 O objetivo é manter **uma API de negócio e um worker**, além dos sistemas de armazenamento. Não há necessidade demonstrada de dividir login, upload, sensores e consulta em quatro novas APIs. Os dois produtores e o ingestor existentes permanecem como laboratório independente; não serão apontados para o professor.
@@ -104,10 +106,10 @@ O objetivo é manter **uma API de negócio e um worker**, além dos sistemas de 
 | API FastAPI existente | `services/auth-api/auth_service/main.py` e `tokens.py`, módulos de usuários e consulta de sensores; fotos e consulta integrada ainda futuras | Não executar inferência pesada dentro da requisição; segredos de infraestrutura nunca são devolvidos ao cliente |
 | Autorização humana implementada | Identidade persistente, conta ativa, versão do token e papel; propriedade de fotos ainda futura | OAuth2 `client_credentials` atual continua sendo autenticação de aplicação; não representa usuário humano |
 | Adaptador remoto implementado | `cliente_influxdb.py` e `consulta_sensores.py`: intervalo UTC → Flux limitado → CSV anotado validado | Só `POST /api/v2/query`; sem write/delete/setup; token read-only dedicado; esquema real ainda a confirmar |
-| SeaweedFS implementado | Guarda os bytes originais das fotografias em `fotos-dev/originais/<usuario_id>/<foto_id>.<ext>`; `infra/seaweedfs/filer.toml` persiste índice do filer | A API usa `uploader` (PUT condicional) e `reader` (GET com conferência dos bytes). A permissão `Write` permite exclusão e sobrescrita direta. A câmera legada continua no MinIO. |
+| SeaweedFS implementado | Guarda os bytes originais das fotografias em `fotos-dev/originais/<usuario_id>/<foto_id>.<ext>`; `infra/seaweedfs/filer.toml` persiste índice do filer | A API usa `uploader` (PUT condicional) e `reader` (GET com conferência dos bytes). No novo código da câmera, o PUT é condicional e a leitura confere SHA-256; a proteção completa de originais depende da implantação aprovada do bucket versionado/Object Lock, ainda não aplicada no anfitrião. |
 | PostgreSQL implementado | Identidades, metadados de fotografias; tarefas e resultados futuros | `app.usuarios`, `app.migracoes` (Etapa 3) e `app.fotografias` (Etapa 5, migração 003); tarefas/resultados de análise ainda não existem |
 | Worker implementado (`services/analise-imagens`) | Reclama tarefa, baixa e confere o original, executa YOLOv8/Tesseract em CPU, grava resultado | Rede interna sem internet; S3 `reader`; papel `metadata_worker` sem usuários/EXIF/DELETE; recusa iniciar com segredo de escrita |
-| Câmera legada | Inspirou limite de 8 MiB, validação Pillow e SHA-256 da Etapa 5 (sem import entre serviços) | Continua com MinIO; modo arquivo ainda usa hora da leitura, que não representa captura |
+| Câmera em migração | Captura/validação Pillow e SHA-256, escrita no SeaweedFS e anúncio MQTT QoS 1 | Não cadastra automaticamente linhas em PostgreSQL nem tarefas de análise; modo arquivo usa hora da leitura |
 | Telemetria legada | `sensor.py`, `contract.py`, `influx.py` e transporte MQTT | Somente banco local; não corresponde ao adaptador remoto de consulta |
 | Nginx planejado | Ponto de entrada HTTPS, encaminhamento à API e limites de upload | Somente Etapa 8; não incluído no Compose desta etapa |
 
@@ -135,7 +137,7 @@ Os passos 1–4 (reserva, PUT condicional, conferência, confirmação e reconci
 | --- | --- |
 | Sensores reais do professor | Continuam na VPS; a API apenas consulta, sem cache local; nenhuma consulta real foi feita ainda |
 | Sensores simulados | InfluxDB local legado, quando esse laboratório for iniciado |
-| Fotos legadas | MinIO e `minio_data`, sem migração/exclusão |
+| Fotos históricas do produtor antigo | Permanecem no volume `minio_data` anterior (não declarado no Compose novo), sem cópia ou exclusão |
 | Novos objetos de desenvolvimento | `seaweedfs_v2_data:/data`, incluindo dados de volumes, master e índice `filerldb2` |
 | Contas e metadados | `metadata_v2_data:/var/lib/postgresql/data`; `app.usuarios`, `app.migracoes`, `app.fotografias`, `app.tarefas_analise`, `app.resultados_analise` e `app.deteccoes_analise` implementados |
 | Fotografias originais | `seaweedfs_v2_data`, bucket `fotos-dev`, prefixo `originais/`; testes em `testes/<uuid>/` |
