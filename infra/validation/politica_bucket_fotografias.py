@@ -21,10 +21,14 @@ from botocore.exceptions import ClientError
 
 ENDPOINT = "http://seaweedfs:8333"
 BUCKET = "fotos-dev"
-POLITICA = {"Version": "2012-10-17", "Statement": [{
-    "Sid": "NegarExclusaoDeObjetos", "Effect": "Deny", "Principal": "*",
-    "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion"],
-    "Resource": [f"arn:aws:s3:::{BUCKET}/*"]}]}
+
+
+def politica_de_exclusao(bucket):
+    return {"Version": "2012-10-17", "Statement": [{
+        "Sid": "NegarExclusaoDeObjetos", "Effect": "Deny", "Principal": "*",
+        "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion"],
+        # SeaweedFS 4.54 devolve um Resource único como string em GetBucketPolicy.
+        "Resource": f"arn:aws:s3:::{bucket}/*"}]}
 
 
 def cliente(identidade):
@@ -79,16 +83,21 @@ def verificar():
 def main(modo):
     admin = cliente("bootstrap")
     atual = politica_atual(admin)
+    esperada = politica_de_exclusao(BUCKET)
     saida = {"modo": modo, "politica_existente": atual is not None}
     if modo == "aplicar":
-        if atual is not None and atual != POLITICA:
+        if atual is not None and atual != esperada:
             raise SystemExit("Política diferente já existe; nada alterado.")
         if atual is None:
-            saida["aplicar"] = estado(lambda: admin.put_bucket_policy(Bucket=BUCKET, Policy=json.dumps(POLITICA)))
-    saida["politica_confere"] = politica_atual(admin) == POLITICA
-    saida.update(verificar())
+            saida["aplicar"] = estado(lambda: admin.put_bucket_policy(Bucket=BUCKET, Policy=json.dumps(esperada)))
+            atual = politica_atual(admin)
+    saida["politica_confere"] = atual == esperada
+    if saida["politica_confere"]:
+        saida.update(verificar())
+    else:
+        saida["aprovado"] = False
     print(json.dumps(saida))
-    return 0 if saida["politica_confere"] and saida["aprovado"] else 1
+    return 0 if saida["aprovado"] else 1
 
 
 if __name__ == "__main__":

@@ -113,14 +113,14 @@ Erro de OCR em tentativa intermediária força nova tentativa. Na última, o res
   são convertidas de volta e persistidas em pixels da imagem **armazenada**, como antes. Fotos de
   celular chegam deitadas com `Orientation=6`: deitada, a cena composta de prova teve 0 detecções;
   em pé, 4.
-- Zero detecções é resultado válido: `concluido`, lista vazia. Na v3 o OCR da imagem inteira roda
-  mesmo assim (`OCR_SEM_DETECCAO=1`); com `0`, o OCR fica `nao_executado` como na v1/v2.
+- Zero detecções é resultado válido: `concluido`, lista vazia. Com `OCR_SEM_DETECCAO=0`
+  (padrão), o OCR fica `nao_executado`. O modo `1` permite OCR da imagem inteira nesse caso.
 
 ## Tesseract
 
 - Tesseract 5.5.0 do sistema operacional da imagem, idiomas `por+eng` conferidos na partida
   (`tesseract --list-langs`).
-- Imagem inteira: na v3, sempre (`OCR_SEM_DETECCAO=1`); na v1/v2, só com detecção relevante. Cada
+- Imagem inteira: com detecção relevante ou com `OCR_SEM_DETECCAO=1`. Cada
   região detectada (margem de 10%, até `MAXIMO_REGIOES_OCR`, padrão 10) é lida com `--psm 3`;
   regiões pequenas são ampliadas 2×. Na v3 a região também recebe o texto das candidatas localizadas
   na imagem inteira cujo centro está dentro da caixa (sem nova leitura).
@@ -172,7 +172,7 @@ lida com confiança 95–96 em `--psm 6/7/8/11/13`; a letra, 96–97 em `--psm 7
    forma de letra vizinha; aceito apenas se `--psm 10` e `--psm 8` concordarem num caractere
    maiúsculo ou dígito, ambos com confiança ≥ 85 e ≥ `LIMIAR_CONFIANCA_OCR`. Um falso "A" (94,6) numa mancha de sol no piso
    motivou essas regras.
-4. OCR da imagem inteira também sem detecção relevante (`OCR_SEM_DETECCAO=1`, padrão).
+4. OCR da imagem inteira também sem detecção relevante quando `OCR_SEM_DETECCAO=1`.
 
 Custo: 1 a 4 chamadas extras curtas ao Tesseract (~0,3–0,5 s cada) e ~0,1–0,9 s de localização.
 `LIMIAR_CONFIANCA_OCR` continua 60. Limitações: "CACTO" a caneta em papel pautado (contraste 37–62,
@@ -206,14 +206,14 @@ com valores fictícios:
 }
 ```
 
-A resposta descreve a versão configurada (`VERSAO_PIPELINE_ANALISE`): `estado_analise` vem da
+A resposta descreve a versão solicitada ou, por padrão, a versão ativa: `estado_analise` vem da
 tarefa **dessa** versão (o campo `app.fotografias.estado_analise` acompanha a tarefa alterada por
-último, de qualquer versão). Foto armazenada ainda sem tarefa da versão aparece como `pendente`
-até a reconciliação do worker.
-`tarefa` é `null` se a foto ainda não foi confirmada; `resultado` é `null` até a conclusão.
+último, de qualquer versão). Foto armazenada sem tarefa nessa versão aparece como `pendente`,
+com `tarefa: null` e `resultado: null`. Enfileire pelo UUID se quiser analisá-la na versão ativa.
+Use `?versao_pipeline=yolov8s-coco-tesseract-v3` para consultar a versão histórica exata.
 `reserva_expirada: true` indica que um worker caiu e a tarefa aguarda retomada. A resposta não
 contém chave S3, dono da reserva, credenciais ou EXIF. 401 sem JWT válido; 404 para foto
-inexistente; 422 para UUID malformado. A rota apenas lê o banco.
+inexistente; 422 para UUID ou versão malformada. A rota apenas lê o banco.
 
 ## Segurança
 
@@ -231,9 +231,10 @@ inexistente; 422 para UUID malformado. A rota apenas lê o banco.
 
 `VERSAO_PIPELINE_ANALISE` (API e worker), `LIMIAR_CONFIANCA_YOLO`, `TAMANHO_INFERENCIA_YOLO`,
 `CLASSES_INTERESSE`, `IDIOMAS_OCR`, `TEMPO_LIMITE_OCR_SEGUNDOS`, `LIMIAR_CONFIANCA_OCR`,
-`MAXIMO_REGIOES_OCR`, `OCR_SEM_DETECCAO` (`1`/`0`, padrão `1`), `DURACAO_RESERVA_SEGUNDOS`, `MAXIMO_TENTATIVAS_ANALISE`, `THREADS_INFERENCIA`,
+`MAXIMO_REGIOES_OCR`, `OCR_SEM_DETECCAO` (`1`/`0`, padrão `0`), `DURACAO_RESERVA_SEGUNDOS`, `MAXIMO_TENTATIVAS_ANALISE`, `THREADS_INFERENCIA`,
 `ESPERA_BASE_RETENTATIVA_SEGUNDOS`, `ESPERA_MAXIMA_RETENTATIVA_SEGUNDOS`,
-`INTERVALO_OCIOSIDADE_SEGUNDOS`, `INTERVALO_RECONCILIACAO_SEGUNDOS`. Secret novo
+`INTERVALO_OCIOSIDADE_SEGUNDOS`, `INTERVALO_RECONCILIACAO_SEGUNDOS`,
+`RECONCILIAR_TAREFAS_ANALISE` (`1`/`0`, padrão `0`). Secret
 `.secrets/metadata-worker-password` (gerado por `scripts/inicializar_ambiente_local.py`).
 
 ## Versões e reprocessamento
@@ -242,19 +243,32 @@ inexistente; 422 para UUID malformado. A rota apenas lê o banco.
 | --- | --- |
 | `yolov8s-coco-tesseract-v1` | YOLO e OCR sobre os pixels armazenados; OCR `--psm 3` na imagem inteira e nas regiões |
 | `yolov8s-coco-tesseract-v2` | Orientação EXIF antes de YOLO e OCR (caixas persistidas no espaço armazenado); linhas candidatas; lado do OCR limitado a 1600 px |
-| `yolov8s-coco-tesseract-v3` | Glifos grandes (palavras e caracteres isolados); OCR também sem detecção relevante; texto localizado atribuído à região. YOLO inalterado |
+| `yolov8s-coco-tesseract-v3` | Histórico com glifos grandes e texto localizado atribuído à região. O ID sozinho é ambíguo quanto ao modo de OCR |
+| `yolov8s-coco-tesseract-v3-ocr-det` | `OCR_SEM_DETECCAO=0`. OCR condicionado à detecção de `cup`, `vase` ou `potted plant` |
+| `yolov8s-coco-tesseract-v3-ocr-sempre` | `OCR_SEM_DETECCAO=1`. OCR da imagem inteira mesmo sem detecção relevante |
 
-A versão é definida **uma vez** no Compose (`x-versao-pipeline-analise`) e repassada à API e ao
-worker; `tests/test_configuracao_infraestrutura.py` falha se os padrões do código divergirem.
-Mudar a versão não apaga nada: na partida, a reconciliação cria uma tarefa da nova versão para cada
-foto armazenada (`ON CONFLICT DO NOTHING`), e os resultados antigos ficam intactos e consultáveis
-configurando a API com a versão anterior. Em 20/11/2026, as 6 fotos do banco `agricultura` foram
-reprocessadas na v2 (uma tentativa cada); os resultados v1 continuaram idênticos (mesmo hash).
+O Compose repassa a mesma versão base e o mesmo modo de OCR à API e ao worker. Eles acrescentam
+o sufixo do modo à base ou validam o sufixo informado explicitamente. Se mudar outros parâmetros
+que alteram a inferência, escolha uma base nova para identificar essa configuração. O modo
+`0` valida as três classes do professor na partida do worker.
 
-Em 22/11/2026 o padrão passou a `…-v3`, mas o worker e a API em execução **não** foram recriados:
-o banco `agricultura` continua só com tarefas v1/v2. Ao recriá-los (`up -d --build`), a reconciliação
-criará uma tarefa v3 para **cada** foto armazenada. Para reprocessar só fotos escolhidas, siga o
-procedimento do [relatório do diagnóstico do OCR](relatorio_diagnostico_ocr.md#procedimento-seguro-de-reprocessamento).
+As versões históricas são consultáveis pelo ID original. O ID v3 histórico permanece ambíguo
+quanto ao modo de OCR aplicado, pois o modo não era gravado ali. Confira tarefas pendentes da
+versão anterior antes de trocar a versão ativa. A consulta histórica tem efeito apenas de leitura.
+
+A criação automática de tarefas para fotos já armazenadas exige `RECONCILIAR_TAREFAS_ANALISE=1`.
+Mantenha o padrão `0` para enfileirar só os novos uploads e as fotos escolhidas. O worker
+continua consumindo tarefas que já estejam na fila da versão ativa.
+
+Para solicitar análise de uma foto existente usando seu próprio UUID, execute no contêiner do
+worker configurado para a versão nova:
+
+```powershell
+docker compose --profile infra-v2 exec -T analise-imagens python -B -m analise_imagens.main --enfileirar-foto UUID_DA_FOTO
+```
+
+O comando cria uma tarefa para a versão do contêiner e preserva as tarefas e os resultados
+anteriores. Se devolver `tarefas_criadas: 0`, a foto já tem tarefa nessa versão ou não está armazenada.
 
 ## Operação
 

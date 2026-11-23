@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from botocore.exceptions import ClientError, EndpointConnectionError
 
@@ -36,6 +36,24 @@ FOTO = {"chave_objeto": "originais/u/f.jpg", "tamanho_bytes": 8, "sha256": hashl
 
 
 class TestLeitorFotografias(unittest.TestCase):
+    def test_le_bucket_e_versao_registrados_e_recusa_versao_diferente(self):
+        foto = {**FOTO, "bucket_objeto": "fotos-protegidas", "versao_objeto": "original"}
+        cliente = Mock()
+        cliente.get_object.return_value = {"Body": BytesIO(b"original"), "VersionId": "original"}
+        leitor = LeitorFotografias(cliente, "fotos-dev")
+        self.assertEqual(leitor.ler(foto), b"original")
+        cliente.get_object.assert_called_once_with(Bucket="fotos-protegidas", Key=FOTO["chave_objeto"], VersionId="original")
+        cliente.get_object.return_value = {"Body": BytesIO(b"original"), "VersionId": "outra"}
+        with self.assertRaises(FalhaPermanente) as contexto:
+            leitor.ler(foto)
+        self.assertEqual(contexto.exception.codigo, "objeto_divergente")
+
+    def test_reserva_protegida_sem_versao_nao_faz_get_comum(self):
+        cliente = Mock()
+        with self.assertRaises(FalhaPermanente):
+            LeitorFotografias(cliente, "fotos-dev").ler({**FOTO, "bucket_objeto": "fotos-protegidas"})
+        cliente.get_object.assert_not_called()
+
     def test_le_e_confere_hash(self):
         cliente = ClienteFalso()
         self.assertEqual(LeitorFotografias(cliente, "fotos-dev").ler(FOTO), b"original")
@@ -82,7 +100,7 @@ class TestConfiguracaoWorker(unittest.TestCase):
         for nome, valor in (("LIMIAR_CONFIANCA_YOLO", "1.5"), ("TAMANHO_INFERENCIA_YOLO", "99999"),
                             ("IDIOMAS_OCR", "por;rm -rf"), ("VERSAO_PIPELINE_ANALISE", "../x"),
                             ("CLASSES_INTERESSE", "cup,DROP TABLE"), ("MAXIMO_TENTATIVAS_ANALISE", "0"),
-                            ("OCR_SEM_DETECCAO", "sim")):
+                            ("OCR_SEM_DETECCAO", "sim"), ("RECONCILIAR_TAREFAS_ANALISE", "sim")):
             with patch.dict(os.environ, {nome: valor}), self.assertRaises(ConfiguracaoInvalida):
                 ConfiguracaoWorker.ambiente()
 
@@ -97,6 +115,24 @@ class TestConfiguracaoWorker(unittest.TestCase):
             os.environ.pop("VERSAO_PIPELINE_ANALISE", None)
             os.environ.pop("OCR_SEM_DETECCAO", None)
             padrao = ConfiguracaoWorker.ambiente()
-        self.assertEqual((padrao.versao_pipeline, padrao.ocr_sem_deteccao), ("yolov8s-coco-tesseract-v3", True))
-        with patch.dict(os.environ, {"OCR_SEM_DETECCAO": "0"}):
-            self.assertFalse(ConfiguracaoWorker.ambiente().ocr_sem_deteccao)
+        self.assertEqual((padrao.versao_pipeline, padrao.ocr_sem_deteccao), ("yolov8s-coco-tesseract-v3-ocr-det", False))
+        with patch.dict(os.environ, {"OCR_SEM_DETECCAO": "1", "VERSAO_PIPELINE_ANALISE": "yolov8s-coco-tesseract-v3"}):
+            ocr_sempre = ConfiguracaoWorker.ambiente()
+            self.assertTrue(ocr_sempre.ocr_sem_deteccao)
+            self.assertEqual(ocr_sempre.versao_pipeline, "yolov8s-coco-tesseract-v3-ocr-sempre")
+
+    def test_recusa_versao_ativa_historica_ou_incompativel_com_modo_e_classes(self):
+        base = {"OCR_SEM_DETECCAO": "0", "VERSAO_PIPELINE_ANALISE": "yolov8s-coco-tesseract-v3"}
+        for alteracao in ({"VERSAO_PIPELINE_ANALISE": "yolov8s-coco-tesseract-v2"},
+                          {"VERSAO_PIPELINE_ANALISE": "yolov8s-coco-tesseract-v3-ocr-sempre"},
+                          {"CLASSES_INTERESSE": "cup,potted plant,dog"}):
+            with self.subTest(alteracao=alteracao), patch.dict(os.environ, {**base, **alteracao}):
+                with self.assertRaises(ConfiguracaoInvalida):
+                    ConfiguracaoWorker.ambiente()
+
+    def test_reconciliacao_automatica_exige_opt_in(self):
+        with patch.dict(os.environ):
+            os.environ.pop("RECONCILIAR_TAREFAS_ANALISE", None)
+            self.assertFalse(ConfiguracaoWorker.ambiente().reconciliar_fotografias)
+        with patch.dict(os.environ, {"RECONCILIAR_TAREFAS_ANALISE": "1"}):
+            self.assertTrue(ConfiguracaoWorker.ambiente().reconciliar_fotografias)

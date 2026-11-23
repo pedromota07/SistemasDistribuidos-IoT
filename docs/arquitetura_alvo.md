@@ -47,13 +47,13 @@ flowchart LR
     A -->|app.usuarios: papel e versão| B[(metadata-db PostgreSQL)]
     A -->|app.fotografias: reserva, estado, horário EXIF| B
     A -->|PUT If-None-Match: identidade uploader| S[(SeaweedFS fotos-dev)]
-    A -->|HEAD/GET: identidade reader| S
+    A -->|GET e conferência SHA-256: identidade reader| S
 ```
 
 `fotografias.py` lê o multipart em blocos e valida os bytes; `horario_captura.py`
 interpreta o EXIF; `repositorio_fotografias.py` grava em `app.fotografias`;
 `armazenamento_fotografias.py` fala S3 com duas identidades; `servico_fotografias.py`
-coordena reserva → PUT → HEAD → confirmação. As pessoas nunca recebem credencial
+coordena reserva → PUT condicional → conferência dos bytes via GET → confirmação. As pessoas nunca recebem credencial
 S3: os bytes passam sempre pela API. Detalhes em [fotografias](fotografias.md).
 
 ## Análise de imagens existente
@@ -104,7 +104,7 @@ O objetivo é manter **uma API de negócio e um worker**, além dos sistemas de 
 | API FastAPI existente | `services/auth-api/auth_service/main.py` e `tokens.py`, módulos de usuários e consulta de sensores; fotos e consulta integrada ainda futuras | Não executar inferência pesada dentro da requisição; segredos de infraestrutura nunca são devolvidos ao cliente |
 | Autorização humana implementada | Identidade persistente, conta ativa, versão do token e papel; propriedade de fotos ainda futura | OAuth2 `client_credentials` atual continua sendo autenticação de aplicação; não representa usuário humano |
 | Adaptador remoto implementado | `cliente_influxdb.py` e `consulta_sensores.py`: intervalo UTC → Flux limitado → CSV anotado validado | Só `POST /api/v2/query`; sem write/delete/setup; token read-only dedicado; esquema real ainda a confirmar |
-| SeaweedFS implementado | Guarda os bytes originais das fotografias em `fotos-dev/originais/<usuario_id>/<foto_id>.<ext>`; `infra/seaweedfs/filer.toml` persiste índice do filer | A API usa `uploader` (PUT) e `reader` (HEAD/GET); `Write` também permite DELETE (risco documentado); câmera legada continua no MinIO |
+| SeaweedFS implementado | Guarda os bytes originais das fotografias em `fotos-dev/originais/<usuario_id>/<foto_id>.<ext>`; `infra/seaweedfs/filer.toml` persiste índice do filer | A API usa `uploader` (PUT condicional) e `reader` (GET com conferência dos bytes). A permissão `Write` permite exclusão e sobrescrita direta. A câmera legada continua no MinIO. |
 | PostgreSQL implementado | Identidades, metadados de fotografias; tarefas e resultados futuros | `app.usuarios`, `app.migracoes` (Etapa 3) e `app.fotografias` (Etapa 5, migração 003); tarefas/resultados de análise ainda não existem |
 | Worker implementado (`services/analise-imagens`) | Reclama tarefa, baixa e confere o original, executa YOLOv8/Tesseract em CPU, grava resultado | Rede interna sem internet; S3 `reader`; papel `metadata_worker` sem usuários/EXIF/DELETE; recusa iniciar com segredo de escrita |
 | Câmera legada | Inspirou limite de 8 MiB, validação Pillow e SHA-256 da Etapa 5 (sem import entre serviços) | Continua com MinIO; modo arquivo ainda usa hora da leitura, que não representa captura |

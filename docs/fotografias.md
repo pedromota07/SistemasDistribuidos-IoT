@@ -155,7 +155,7 @@ sequenceDiagram
     API->>API: valida bytes, SHA-256, EXIF
     API->>P: INSERT estado=reservado
     API->>S: PUT If-None-Match:* (identidade uploader)
-    API->>S: HEAD: tamanho + sha256 (identidade reader)
+    API->>S: GET: tamanho, metadados e SHA-256 dos bytes (identidade reader)
     API->>P: UPDATE estado=armazenado
     API-->>A: 201 + metadados
 ```
@@ -164,7 +164,7 @@ sequenceDiagram
 | --- | --- | --- |
 | Validação | Nada gravado | Corrigir arquivo |
 | INSERT | Nada gravado (503) | Repetir |
-| PUT/HEAD (S3 fora) | Linha `erro` (503, `foto_id` na resposta) | Repetir com a mesma `Idempotency-Key` |
+| PUT/GET (S3 fora) | Linha `erro` (503, `foto_id` na resposta) | Repetir com a mesma `Idempotency-Key` |
 | Objeto existente com outro conteúdo | Linha `erro`, objeto **não** sobrescrito (500) | Investigação manual |
 | UPDATE final | Objeto íntegro, linha `reservado` (503 `registro_pendente`) | Repetir com a mesma chave, ou reconciliação |
 
@@ -219,6 +219,24 @@ não é montada na API.
 | `uploader`: GET, LIST, criar bucket, ler/alterar política | 403 |
 | `uploader`: PUT condicional sobre chave existente | 412 (não sobrescreve) |
 | `uploader`: **DELETE** (sonda em chave inexistente) | **200: permitido** |
+
+Em ambiente descartável com SeaweedFS 4.54, a política de bucket de
+`infra/validation/politica_bucket_fotografias.py` bloqueia `DeleteObject` e
+`DeleteObjectVersion`. Em `DeleteObjects`, o status por item indica a recusa mesmo
+quando o status HTTP é 200. A aplicação ao bucket principal requer autorização.
+Uma credencial `Write` ainda consegue sobrescrever diretamente com PUT sem
+precondição. Na mesma imagem, a política experimental com `Null` sobre
+`s3:if-none-match` devolveu 403 também no primeiro PUT condicional legítimo.
+A sonda descartável retorna falha na verificação completa se a substituição
+por PUT continuar possível.
+
+A API usa `If-None-Match: *` e confere o SHA-256 dos bytes antes de confirmar a
+reserva, ao reconciliá-la, na repetição idempotente de um envio concluído e ao
+baixar o original. O SHA-256 detecta mudanças posteriores no armazenamento.
+Para bloquear sobrescrita pela própria credencial de escrita, a alternativa
+é um backend S3 que imponha criação condicional no servidor e negue exclusão,
+validado com os mesmos testes antes de uma mudança de armazenamento.
+[Políticas de escrita condicional no Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html).
 
 A ação `Write` do SeaweedFS inclui exclusão. O código da API não chama
 `DeleteObject` (verificado em teste), mas a credencial `uploader` não é

@@ -9,7 +9,8 @@ from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 RAIZ = Path(__file__).resolve().parents[1]
-# ID imutável de pedromota07/SistemasDistribuidos-IoT na API do GitHub.
+REPOSITORIO = "pedromota07/SistemasDistribuidos-IoT"
+# ID imutável do repositório na API do GitHub.
 ID_REPOSITORIO = "1459951269"
 
 
@@ -29,7 +30,7 @@ def porta_da_api():
     if endereco not in ("127.0.0.1", "[::1]") or not porta.isdigit():
         raise ValueError("O Compose precisa publicar a auth-api em localhost.")
     url = f"http://{mapeamento}"
-    local = build_opener(ProxyHandler({}))
+    local = build_opener(ProxyHandler({}), SemRedirecionamento())
     with local.open(f"{url}/health", timeout=5) as resposta:
         saude = json.load(resposta)
     with local.open(f"{url}/openapi.json", timeout=5) as resposta:
@@ -50,17 +51,17 @@ def resposta_cli(cli, *argumentos):
     raise ValueError("A CLI devtunnel não retornou a resposta JSON esperada.")
 
 
-def permitir_repositorio(cli, identificador):
+def verificar_acesso_repositorio(cli, identificador):
     nome, cluster = identificador.split(".")
     if not all(re.fullmatch(r"[a-z0-9-]+", parte) for parte in (nome, cluster)):
         raise ValueError("Identificador de túnel inesperado.")
     regra = {"type": "Repositories", "provider": "github", "subjects": [ID_REPOSITORIO], "scopes": ["connect"]}
-    # O token de gestão só vale para o túnel recém-criado e fica na memória.
+    # Consulta a regra efetiva antes de publicar a porta. O token de gestão fica na memória.
     token = resposta_cli(cli, "token", identificador, "--scopes", "manage")["token"]
-    url = f"https://{cluster}.rel.tunnels.api.visualstudio.com/tunnels/{nome}?api-version=2023-09-27-preview"
-    corpo = {"clusterId": cluster, "tunnelId": nome, "accessControl": {"entries": [regra]}}
-    pedido = Request(url, data=json.dumps(corpo).encode(), method="PUT", headers={
-        "Authorization": "tunnel " + token, "If-Match": "*", "Content-Type": "application/json",
+    url = (f"https://{cluster}.rel.tunnels.api.visualstudio.com/tunnels/{nome}"
+           "?api-version=2023-09-27-preview&includeAccessControl=true")
+    pedido = Request(url, headers={
+        "Authorization": "tunnel " + token,
         "User-Agent": "sd-iot-share/1.0",
     })
     with build_opener(SemRedirecionamento()).open(pedido, timeout=20) as resposta:
@@ -69,9 +70,10 @@ def permitir_repositorio(cli, identificador):
 
 
 def hospedar(cli, porta):
-    identificador = resposta_cli(cli, "create", "--expiration", "1d")["tunnel"]["tunnelId"]
+    identificador = resposta_cli(cli, "create", "--repo", REPOSITORIO,
+                                "--expiration", "1d")["tunnel"]["tunnelId"]
     try:
-        permitir_repositorio(cli, identificador)
+        verificar_acesso_repositorio(cli, identificador)
         subprocess.run([cli, "port", "create", identificador, "-p", str(porta), "--protocol", "http"],
                        check=True, timeout=30)
         print("Mantenha este terminal aberto. Ctrl+C encerra o compartilhamento.", flush=True)

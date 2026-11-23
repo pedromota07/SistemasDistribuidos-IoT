@@ -231,6 +231,7 @@ class FotografiaPublica(BaseModel):
     capturada_em_utc: datetime | None
     estado_armazenamento: Literal["reservado", "armazenado", "erro"]
     estado_analise: Literal["pendente", "processando", "concluido", "erro"]
+    versao_objeto: str | None = None
     arquivo: str
 
     @field_serializer("enviada_em", "capturada_em_utc")
@@ -244,5 +245,6 @@ class FotografiaPublica(BaseModel):
 
     @classmethod
     def de_registro(cls, registro):
-        return cls(**{campo: registro[campo] for campo in cls.model_fields if campo != "arquivo"},
+        return cls(**{campo: registro[campo] for campo in cls.model_fields if campo not in ("arquivo", "versao_objeto")},
+                   versao_objeto=registro.get("versao_objeto"),
                    arquivo=f"/api/fotografias/{registro['foto_id']}/arquivo")

@@ -19,10 +19,16 @@ IMAGEM = ("chrislusf/seaweedfs:4.54@sha256:"
 
 def docker(*argumentos, entrada=None):
     return subprocess.run(["docker", *argumentos], capture_output=True, text=True, input=entrada,
-                          encoding="utf-8", errors="replace", timeout=300)
+                          encoding="utf-8", errors="replace", timeout=300, cwd=RAIZ)
 
 
 def main():
+    imagem_validacao = docker("compose", "--profile", "tools", "config", "--images", "infra-validation")
+    imagens = imagem_validacao.stdout.splitlines()
+    if imagem_validacao.returncode or len(imagens) != 1:
+        raise SystemExit("Imagem do serviço infra-validation não identificada.")
+    if docker("image", "inspect", imagens[0]).returncode:
+        raise SystemExit("Prepare a imagem com docker compose --profile tools build infra-validation.")
     sufixo = uuid.uuid4().hex[:12]
     rede, servidor = "sonda-politica-" + sufixo, "sonda-seaweedfs-" + sufixo
     credenciais = {nome: [secrets.token_hex(16), secrets.token_hex(32)] for nome in ("admin", "escritor", "leitor")}
@@ -41,14 +47,15 @@ def main():
         iniciar = docker("run", "-d", "--rm", "--name", servidor, "--network", rede, "--tmpfs", "/data",
                          "-e", "CONFIG_S3=" + json.dumps(configuracao), "--entrypoint", "sh", IMAGEM, "-c",
                          'printf "%s" "$CONFIG_S3" > /data/s3.json && exec weed server -dir=/data -s3 '
-                         '-s3.port=8333 -s3.config=/data/s3.json -master.volumeSizeLimitMB=16 -volume.max=4')
+                         '-s3.port=8333 -s3.config=/data/s3.json -master.volumeSizeLimitMB=16 -volume.max=16')
         if iniciar.returncode:
             raise SystemExit("Instância descartável não iniciada.")
         sonda = docker("run", "--rm", "--network", rede,
                        "-e", f"ENDPOINT_DESCARTAVEL=http://{servidor}:8333",
                        "-e", "CREDENCIAIS_DESCARTAVEIS=" + json.dumps(credenciais),
                        "-v", f"{RAIZ / 'infra/validation/sonda_politica_exclusao.py'}:/sonda.py:ro",
-                       "--entrypoint", "python", "sistemasdistribuidos-iot-infra-validation", "-B", "/sonda.py")
+                       "-v", f"{RAIZ / 'infra/validation/politica_bucket_fotografias.py'}:/politica_bucket_fotografias.py:ro",
+                       "--entrypoint", "python", imagens[0], "-B", "/sonda.py")
         linhas = [l for l in sonda.stdout.splitlines() if l.startswith("{")]
         resultado = json.loads(linhas[-1]) if linhas else {"erro": "sem_saida"}
         resultado["imagem"] = IMAGEM
@@ -56,7 +63,7 @@ def main():
         pasta = RAIZ / ".local"
         pasta.mkdir(exist_ok=True)
         (pasta / f"sonda-politica-exclusao-{sufixo}.json").write_text(json.dumps(resultado, indent=2) + "\n", encoding="utf-8")
-        return 0 if "erro" not in resultado else 1
+        return 0 if sonda.returncode == 0 and resultado.get("aprovado") is True else 1
     finally:
         docker("stop", servidor)      # --rm remove o contêiner descartável
         docker("network", "rm", rede)

@@ -76,11 +76,11 @@ class FalhaUmaVez(RepositorioFotografias):
         super().__init__()
         self.falhar = False
 
-    def marcar_armazenada(self, foto_id):
+    def marcar_armazenada(self, foto_id, versao_objeto=None):
         if self.falhar:
             self.falhar = False
             raise psycopg.OperationalError("queda simulada")
-        return super().marcar_armazenada(foto_id)
+        return super().marcar_armazenada(foto_id, versao_objeto)
 
 
 class TestIntegracaoFotografias(unittest.TestCase):

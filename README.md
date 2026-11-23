@@ -6,21 +6,22 @@ Um computador da equipe hospeda a API, o PostgreSQL, o SeaweedFS e o worker. Que
 outra rede acessa essa API por HTTPS. Todas as contas consultam os dados do mesmo anfitrião.
 Subir o Compose em outro clone cria um ambiente independente.
 
-**No computador que já contém os dados**, mantenha o Docker e a API em execução. No Windows,
-instale o Microsoft Dev Tunnels com `winget install --id Microsoft.devtunnel --exact` e abra um
-novo PowerShell. Na raiz do projeto, execute:
+**No computador que já contém os dados**, mantenha o Docker e a API em execução. Na raiz
+do projeto, confira a API local com `python -B scripts/compartilhar_api.py --verificar`.
+No Windows, instale o Microsoft Dev Tunnels com `winget install --id Microsoft.devtunnel --exact`
+e abra um novo PowerShell. Quando estiver pronto para autorizar o compartilhamento, execute:
 
 ```powershell
 devtunnel user login -g
 python -B scripts/compartilhar_api.py
 ```
 
-O script descobre a porta publicada de `auth-api`, verifica a aplicação e inicia um túnel
-temporário com permissão de conexão vinculada ao ID GitHub de `pedromota07/SistemasDistribuidos-IoT`.
-O anfitrião confere essa permissão antes de encaminhar a porta. Para verificar apenas a API local,
-use `--verificar`. Envie à equipe o endereço HTTPS indicado em **Connect via browser**, acrescentando `/docs` ao
-endereço do serviço. O computador e este terminal precisam ficar ativos. Ctrl+C encerra
-a sessão, e uma nova execução pode gerar outro endereço.
+O script verifica a API em loopback e usa `devtunnel create --repo` para vincular o túnel
+temporário ao repositório privado `pedromota07/SistemasDistribuidos-IoT`. Ele confere o ID
+GitHub do repositório e a permissão exclusiva de conexão antes de encaminhar a porta da API.
+Envie à equipe o endereço HTTPS indicado em **Connect via browser**, acrescentando `/docs`
+ao endereço do serviço. O computador e o terminal precisam ficar ativos. Ctrl+C encerra a
+sessão, e uma nova execução pode gerar outro endereço.
 
 **Para cada colaborador**, um administrador da aplicação cria uma conta com papel `cliente`
 em `POST /usuarios`. O primeiro administrador pode ser criado no anfitrião com
@@ -42,7 +43,7 @@ Cada foto confirmada no SeaweedFS gera, **na mesma transação PostgreSQL**, uma
 análise. O worker separado `analise-imagens` (CPU, sem internet, S3 somente leitura) reclama
 tarefas com reserva e expiração, confere o hash do original, executa **YOLOv8s** (classes COCO
 `cup`, `vase`, `potted plant`) e **Tesseract** (`por+eng`). Por padrão, o worker procura texto
-na foto inteira mesmo sem detectar um objeto. Os resultados
+depois de detectar um objeto dessas classes. Os resultados
 ficam em `app.resultados_analise`/`app.deteccoes_analise` e são lidos por
 `GET /api/fotografias/{foto_id}/analise`, sem disparar inferência. O upload não espera a IA.
 

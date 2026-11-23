@@ -2,6 +2,10 @@
 # o worker processa esta versão. Valores diferentes deixariam a API lendo resultados que o
 # worker não produz. Mudar a versão reprocessa as fotos preservando os resultados anteriores.
 x-versao-pipeline-analise: &versao_pipeline_analise ${VERSAO_PIPELINE_ANALISE:-yolov8s-coco-tesseract-v3}
+x-ocr-sem-deteccao: &ocr_sem_deteccao ${OCR_SEM_DETECCAO:-0}
+x-fotografias-protegidas: &fotografias_protegidas
+  BUCKET_FOTOGRAFIAS_PROTEGIDAS: ${BUCKET_FOTOGRAFIAS_PROTEGIDAS:-}
+  RETENCAO_FOTOGRAFIAS_DIAS: ${RETENCAO_FOTOGRAFIAS_DIAS:-}
 
 services:
   mosquitto:
@@ -96,6 +100,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
+      <<: *fotografias_protegidas
       AUTH_CLIENT_ID: ${AUTH_CLIENT_ID:?Configure AUTH_CLIENT_ID}
       AUTH_CLIENT_SECRET: ${AUTH_CLIENT_SECRET:?Configure AUTH_CLIENT_SECRET}
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Configure AUTH_JWT_SECRET}
@@ -125,6 +130,7 @@ services:
       PREFIXO_OBJETOS_FOTOGRAFIAS: ${PREFIXO_OBJETOS_FOTOGRAFIAS:-originais}
       # Versão do pipeline de análise enfileirada na confirmação da foto (igual à do worker).
       VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
+      OCR_SEM_DETECCAO: *ocr_sem_deteccao
     # Somente identidades uploader/reader; a bootstrap (Admin) do SeaweedFS não é montada.
     secrets: [metadata_app_password, segredo_jwt_usuarios, seaweed_escrita_fotografias, seaweed_leitura_fotografias]
     depends_on:
@@ -222,7 +228,7 @@ services:
       - -ip.bind=0.0.0.0
       - -dir=/data
       - -master.volumeSizeLimitMB=64
-      - -volume.max=8
+      - -volume.max=${SEAWEEDFS_VOLUME_MAX:-8}
       - -s3
       - -s3.port=8333
       - -s3.config=/run/secrets/seaweed_s3
@@ -299,6 +305,31 @@ services:
     networks: [infra-v2-net]
     command: [python, -B, -m, auth_service.migracoes]
 
+  manutencao-fotografias:
+    profiles: [tools]
+    build:
+      context: ./services/auth-api
+    environment:
+      <<: *fotografias_protegidas
+      PYTHONPATH: /app
+      HOST_BANCO_METADADOS: metadata-db
+      NOME_BANCO_METADADOS: agricultura
+      ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
+      BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
+      VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
+      OCR_SEM_DETECCAO: *ocr_sem_deteccao
+      MAXIMO_TENTATIVAS_ANALISE: ${MAXIMO_TENTATIVAS_ANALISE:-3}
+    secrets: [metadata_app_password, seaweed_s3, seaweed_escrita_fotografias, seaweed_leitura_fotografias]
+    volumes:
+      - ./infra/validation/manutencao_fotografias.py:/ferramentas/manutencao_fotografias.py:ro
+      - ./infra/validation/politica_bucket_fotografias.py:/ferramentas/politica_bucket_fotografias.py:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    networks: [infra-v2-net]
+    entrypoint: [python, -B, /ferramentas/manutencao_fotografias.py]
+    command: [verificar]
+
   validacao-usuarios:
     profiles: [tools]
     build:
@@ -356,7 +387,8 @@ services:
       TEMPO_LIMITE_OCR_SEGUNDOS: ${TEMPO_LIMITE_OCR_SEGUNDOS:-20}
       LIMIAR_CONFIANCA_OCR: ${LIMIAR_CONFIANCA_OCR:-60}
       MAXIMO_REGIOES_OCR: ${MAXIMO_REGIOES_OCR:-10}
-      OCR_SEM_DETECCAO: ${OCR_SEM_DETECCAO:-1}
+      OCR_SEM_DETECCAO: *ocr_sem_deteccao
+      RECONCILIAR_TAREFAS_ANALISE: ${RECONCILIAR_TAREFAS_ANALISE:-0}
       DURACAO_RESERVA_SEGUNDOS: ${DURACAO_RESERVA_SEGUNDOS:-300}
       MAXIMO_TENTATIVAS_ANALISE: ${MAXIMO_TENTATIVAS_ANALISE:-3}
       THREADS_INFERENCIA: ${THREADS_INFERENCIA:-2}
@@ -391,6 +423,7 @@ services:
       dockerfile: infra/validation/Dockerfile
     environment:
       VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
+      OCR_SEM_DETECCAO: *ocr_sem_deteccao
       PYTHONDONTWRITEBYTECODE: "1"
       HOST_BANCO_METADADOS: metadata-db
       ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333

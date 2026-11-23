@@ -1,11 +1,12 @@
 """Rotas de fotografias com JWT real, repositório em memória e S3 simulado."""
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import hashlib
 from io import BytesIO
 import secrets
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import uuid
 
 from botocore.exceptions import ClientError, EndpointConnectionError
@@ -30,7 +31,7 @@ def erro_s3(codigo):
 
 
 class S3Simulado:
-    """Reproduz o necessário do gateway: PUT condicional, HEAD, GET e negativas."""
+    """Reproduz o necessário do gateway: PUT condicional, GET e negativas."""
 
     def __init__(self, objetos, pode_ler=True, pode_escrever=True):
         self.objetos = objetos
@@ -52,18 +53,13 @@ class S3Simulado:
             raise erro_s3(412)
         self.objetos[Key] = {"conteudo": bytes(Body), "tipo": ContentType, "metadados": dict(Metadata)}
 
-    def head_object(self, Bucket, Key):
-        self._verificar("head_object", self.pode_ler)
-        if Key not in self.objetos:
-            raise erro_s3(404)
-        objeto = self.objetos[Key]
-        return {"ContentLength": len(objeto["conteudo"]), "Metadata": objeto["metadados"]}
-
     def get_object(self, Bucket, Key):
         self._verificar("get_object", self.pode_ler)
         if Key not in self.objetos:
             raise erro_s3(404)
-        return {"Body": BytesIO(self.objetos[Key]["conteudo"])}
+        objeto = self.objetos[Key]
+        return {"Body": BytesIO(objeto["conteudo"]), "ContentLength": len(objeto["conteudo"]),
+                "Metadata": objeto["metadados"]}
 
 
 class RepositorioFotografiasMemoria:
@@ -80,7 +76,8 @@ class RepositorioFotografiasMemoria:
                 raise ReservaDuplicada()
             linha = {coluna: registro[coluna] for coluna in COLUNAS_RESERVA}
             linha.update(estado_armazenamento="reservado", erro_armazenamento=None, armazenado_em=None,
-                         estado_analise="pendente", criado_em=datetime.now(timezone.utc) - timedelta(hours=1))
+                         estado_analise="pendente", criado_em=datetime.now(timezone.utc) - timedelta(hours=1),
+                         versao_objeto=None)
             self.linhas[linha["foto_id"]] = linha
             return dict(linha)
 
@@ -92,12 +89,13 @@ class RepositorioFotografiasMemoria:
         return next((dict(l) for l in self.linhas.values()
                      if l["usuario_id"] == str(usuario_id) and l["chave_idempotencia"] == chave), None)
 
-    def marcar_armazenada(self, foto_id):
+    def marcar_armazenada(self, foto_id, versao_objeto=None):
         if self.falhar_conclusao:
             raise psycopg.OperationalError("conexao perdida com detalhe-privado")
         linha = self.linhas[str(foto_id)]
         if linha["estado_armazenamento"] != "armazenado":
-            linha.update(estado_armazenamento="armazenado", armazenado_em=datetime.now(timezone.utc), erro_armazenamento=None)
+            linha.update(estado_armazenamento="armazenado", armazenado_em=datetime.now(timezone.utc),
+                         erro_armazenamento=None, versao_objeto=versao_objeto)
         return dict(linha)
 
     def marcar_erro(self, foto_id, codigo):
@@ -382,6 +380,24 @@ class TestFalhasEIdempotencia(BaseFotografias):
         self.assertEqual(len({r.json()["foto_id"] for r in resultados}), 1)
         self.assertEqual((len(self.repositorio.linhas), len(self.objetos)), (1, 1))
 
+    def test_repeticao_concluida_recusa_bytes_divergentes_sem_alterar_reserva(self):
+        conteudo = gerar_imagem("JPEG")
+        cabecalho = self.cabecalho(**{"Idempotency-Key": "integridade-" + uuid.uuid4().hex})
+        primeiro = self.enviar(conteudo, cabecalho=cabecalho)
+        self.assertEqual(primeiro.status_code, 201)
+        foto_id = primeiro.json()["foto_id"]
+        linha = self.repositorio.linhas[foto_id]
+        objeto = self.objetos[linha["chave_objeto"]]
+        adulterado = bytes([conteudo[0] ^ 1]) + conteudo[1:]
+        objeto["conteudo"] = adulterado
+
+        repeticao = self.enviar(conteudo, cabecalho=cabecalho)
+        self.assertEqual(repeticao.status_code, 500)
+        self.assertEqual(repeticao.json()["detail"]["codigo"], "inconsistencia_armazenamento")
+        self.assertEqual(linha["estado_armazenamento"], "armazenado")
+        self.assertEqual(objeto["conteudo"], adulterado)
+        self.assertEqual(len(self.repositorio.linhas), 1)
+
     def test_objeto_existente_com_conteudo_diferente_nao_e_sobrescrito(self):
         conteudo = gerar_imagem("JPEG")
         chave = {"Idempotency-Key": "existente-" + uuid.uuid4().hex}
@@ -393,6 +409,28 @@ class TestFalhasEIdempotencia(BaseFotografias):
         resposta = self.enviar(conteudo, cabecalho=self.cabecalho(**chave))
         self.assertEqual((resposta.status_code, resposta.json()["detail"]["codigo"]), (500, "inconsistencia_armazenamento"))
         self.assertEqual(self.objetos[linha["chave_objeto"]]["conteudo"], b"outro")
+
+    def test_retomada_e_reconciliacao_recusam_bytes_divergentes_com_metadados_iguais(self):
+        conteudo = gerar_imagem("JPEG")
+        cabecalho = self.cabecalho(**{"Idempotency-Key": "integridade-" + uuid.uuid4().hex})
+        self.repositorio.falhar_conclusao = True
+        pendente = self.enviar(conteudo, cabecalho=cabecalho)
+        self.assertEqual(pendente.status_code, 503)
+        foto_id = pendente.json()["detail"]["foto_id"]
+        linha = self.repositorio.linhas[foto_id]
+        objeto = self.objetos[linha["chave_objeto"]]
+        adulterado = bytes([conteudo[0] ^ 1]) + conteudo[1:]
+        objeto["conteudo"] = adulterado
+        self.repositorio.falhar_conclusao = False
+
+        self.assertEqual(self.servico.reconciliar_pendentes()["concluidas"], 0)
+        self.assertEqual(linha["estado_armazenamento"], "reservado")
+        resposta = self.enviar(conteudo, cabecalho=cabecalho)
+        self.assertEqual(resposta.status_code, 500)
+        self.assertEqual(resposta.json()["detail"]["codigo"], "inconsistencia_armazenamento")
+        self.assertEqual(linha["estado_armazenamento"], "erro")
+        self.assertEqual(objeto["conteudo"], adulterado)
+        self.assertEqual(len(self.repositorio.linhas), 1)
 
     def test_download_pendente_divergente_e_s3_indisponivel(self):
         self.repositorio.falhar_conclusao = True
@@ -412,5 +450,63 @@ class TestFalhasEIdempotencia(BaseFotografias):
     def test_api_usa_identidades_separadas(self):
         self.enviar(gerar_imagem("JPEG"))
         self.assertEqual(set(self.s3_escrita.chamadas), {"put_object"})
-        self.assertEqual(set(self.s3_leitura.chamadas), {"head_object"})
+        self.assertEqual(set(self.s3_leitura.chamadas), {"get_object"})
         self.assertFalse(any(hasattr(ArmazenamentoFotografias, nome) for nome in ("excluir", "apagar", "delete", "remover")))
+
+
+class TestFotografiasProtegidas(BaseFotografias):
+    def setUp(self):
+        super().setUp()
+        self.bucket = "fotos-protegidas"
+        self.armazenamento.configuracao = replace(self.armazenamento.configuracao, bucket_protegido=self.bucket,
+                                                  retencao_dias=7)
+        self.escritor = self.armazenamento.escrita = Mock()
+        self.leitor = self.armazenamento.leitura = Mock()
+        self.escritor.put_object.return_value = {"VersionId": "original"}
+        self.conteudo = gerar_imagem("JPEG")
+        self.leitor.get_object.side_effect = self.resposta_s3
+
+    def resposta_s3(self, **opcoes):
+        self.assertEqual(opcoes["Bucket"], self.bucket)
+        linha = next(iter(self.repositorio.linhas.values()))
+        agora = datetime.now(timezone.utc)
+        return {"VersionId": opcoes["VersionId"], "Body": BytesIO(self.conteudo), "ContentLength": len(self.conteudo),
+                "Metadata": {"sha256": linha["sha256"], "foto-id": linha["foto_id"]},
+                "LastModified": agora + timedelta(seconds=13), "ObjectLockMode": "COMPLIANCE",
+                "ObjectLockRetainUntilDate": agora + timedelta(days=7)}
+
+    def test_confirma_versao_da_resposta_e_repete_leitura_fixada(self):
+        cabecalho = self.cabecalho(**{"Idempotency-Key": "versao-de-prova"})
+        envio = self.enviar(self.conteudo, cabecalho=cabecalho)
+        self.assertEqual(envio.status_code, 201)
+        self.assertEqual(envio.json()["versao_objeto"], "original")
+        self.assertNotIn("bucket_objeto", envio.json())
+        self.assertEqual(self.enviar(self.conteudo, cabecalho=cabecalho).status_code, 200)
+        download = self.cliente.get(envio.json()["arquivo"], headers=cabecalho)
+        self.assertEqual(download.content, self.conteudo)
+        self.assertEqual(self.escritor.put_object.call_count, 1)
+        self.assertEqual([c.kwargs["VersionId"] for c in self.leitor.get_object.call_args_list], ["original"] * 3)
+
+    def test_recusa_put_sem_version_id_real(self):
+        self.escritor.put_object.return_value = {"VersionId": "null"}
+        resp = self.enviar(self.conteudo)
+        self.assertEqual(resp.status_code, 500)
+        self.assertIsNone(next(iter(self.repositorio.linhas.values()))["versao_objeto"])
+        self.leitor.get_object.assert_not_called()
+
+    def test_recusa_versao_sem_retencao_compliance(self):
+        self.leitor.get_object.side_effect = lambda **args: {**self.resposta_s3(**args), "ObjectLockMode": "GOVERNANCE"}
+        resp = self.enviar(self.conteudo)
+        self.assertEqual(resp.status_code, 500)
+        self.assertIsNone(next(iter(self.repositorio.linhas.values()))["versao_objeto"])
+
+    def test_repeticao_sem_referencia_nao_consulta_o_get_comum(self):
+        self.repositorio.falhar_conclusao = True
+        cabecalho = self.cabecalho(**{"Idempotency-Key": "reserva-de-prova"})
+        self.assertEqual(self.enviar(self.conteudo, cabecalho=cabecalho).status_code, 503)
+        self.escritor.put_object.side_effect = erro_s3(412)
+        self.leitor.get_object.reset_mock()
+        resp = self.enviar(self.conteudo, cabecalho=cabecalho)
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.json()["detail"]["codigo"], "registro_pendente")
+        self.leitor.get_object.assert_not_called()

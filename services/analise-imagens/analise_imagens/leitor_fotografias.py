@@ -24,10 +24,16 @@ class LeitorFotografias:
     def ler(self, fotografia):
         """Baixa o original e confere tamanho e SHA-256 com o PostgreSQL antes de analisar."""
         chave, tamanho, resumo = fotografia["chave_objeto"], fotografia["tamanho_bytes"], fotografia["sha256"]
+        bucket, versao = fotografia.get("bucket_objeto"), fotografia.get("versao_objeto")
+        if (bucket is None and versao is not None) or (bucket is not None and (not versao or versao == "null")):
+            raise FalhaPermanente("objeto_divergente")
+        opcoes = {"VersionId": versao} if bucket is not None else {}
         try:
-            resposta = self.cliente.get_object(Bucket=self.bucket, Key=chave)
+            resposta = self.cliente.get_object(Bucket=self.bucket if bucket is None else bucket, Key=chave, **opcoes)
             corpo = resposta["Body"]
             try:
+                if bucket is not None and resposta.get("VersionId") != versao:
+                    raise FalhaPermanente("objeto_divergente")
                 conteudo = corpo.read(tamanho + 1)   # nunca lê além do tamanho registrado + 1
             finally:
                 corpo.close()
