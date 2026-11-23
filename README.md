@@ -1,5 +1,41 @@
 # Sistema Distribuído de Monitoramento IoT
 
+## Acessar a mesma base em equipe
+
+Um computador da equipe hospeda a API, o PostgreSQL, o SeaweedFS e o worker. Quem estiver em
+outra rede acessa essa API por HTTPS. Todas as contas consultam os dados do mesmo anfitrião.
+Subir o Compose em outro clone cria um ambiente independente.
+
+**No computador que já contém os dados**, mantenha o Docker e a API em execução. No Windows,
+instale o Microsoft Dev Tunnels com `winget install --id Microsoft.devtunnel --exact` e abra um
+novo PowerShell. Na raiz do projeto, execute:
+
+```powershell
+devtunnel user login -g
+python -B scripts/compartilhar_api.py
+```
+
+O script descobre a porta publicada de `auth-api`, verifica a aplicação e inicia um túnel
+temporário com permissão de conexão vinculada ao ID GitHub de `pedromota07/SistemasDistribuidos-IoT`.
+O anfitrião confere essa permissão antes de encaminhar a porta. Para verificar apenas a API local,
+use `--verificar`. Envie à equipe o endereço HTTPS indicado em **Connect via browser**, acrescentando `/docs` ao
+endereço do serviço. O computador e este terminal precisam ficar ativos. Ctrl+C encerra
+a sessão, e uma nova execução pode gerar outro endereço.
+
+**Para cada colaborador**, um administrador da aplicação cria uma conta com papel `cliente`
+em `POST /usuarios`. O primeiro administrador pode ser criado no anfitrião com
+`python -B scripts/criar_administrador.py`.
+
+1. Abra o endereço HTTPS de `/docs` e entre no túnel com a conta GitHub que tem acesso ao projeto.
+2. No Swagger, execute `POST /autenticacao/entrar` com o usuário e a senha **da aplicação**.
+3. Copie o `access_token`, clique em **Authorize**, cole o token em **UsuarioHumano** e teste
+   `GET /usuarios/eu`. Para consultar uma foto compartilhada, use o mesmo `foto_id` em
+   `GET /api/fotografias/{foto_id}`. O envio de fotos exige papel `administrador`.
+
+O túnel encaminha somente a API. Os volumes de dados e as credenciais ficam no anfitrião.
+A consulta de sensores depende da fonte InfluxDB de leitura configurada nesse computador.
+[Instalação do Dev Tunnels](https://learn.microsoft.com/azure/developer/dev-tunnels/get-started).
+
 ## Análise de imagens com YOLOv8 e Tesseract (pipeline v3)
 
 Cada foto confirmada no SeaweedFS gera, **na mesma transação PostgreSQL**, uma tarefa de
