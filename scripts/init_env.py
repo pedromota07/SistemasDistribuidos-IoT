@@ -21,7 +21,6 @@ def main():
             values[key] = value
     values["INFLUXDB_PASSWORD"] = secrets.token_hex(32)
     values["INFLUXDB_ADMIN_TOKEN"] = secrets.token_hex(64)
-    values["MINIO_ROOT_PASSWORD"] = secrets.token_hex(32)
     values["AUTH_CLIENT_SECRET"] = secrets.token_hex(32)
     values["AUTH_JWT_SECRET"] = secrets.token_hex(64)
     values["SEGREDO_JWT_USUARIOS"] = secrets.token_hex(32)

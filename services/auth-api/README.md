@@ -85,6 +85,6 @@ dependência síncrona e não há pool de conexões ou alta disponibilidade.
 
 HTTP é restrito a loopback; HTTPS e gestão de segredos de produção não estão
 implementados. OIDC com Authorization Code + PKCE pode ser avaliado futuramente,
-mas não é um serviço existente. Este login não protege MQTT, consoles MinIO ou
+mas não é um serviço existente. Este login não protege MQTT, consoles legados ou
 InfluxDB, que possuem fronteiras próprias. Consulta ao professor, upload, EXIF,
 YOLO/Tesseract, Nginx e painel continuam fora desta entrega.

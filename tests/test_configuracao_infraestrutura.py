@@ -104,6 +104,20 @@ class TestConfiguracaoInfra(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_env(text)
 
+    def test_camera_seaweedfs_opt_in_sem_minio(self):
+        compose = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\n  minio:", compose)
+        self.assertNotIn("\n  minio-init:", compose)
+        self.assertNotIn("MINIO_ROOT_", compose)
+        self.assertNotIn("\n  minio_data:", compose)
+        camera = compose.split("\n  camera-producer:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("profiles: [camera]", camera)
+        self.assertIn("seaweedfs:", camera)
+        self.assertIn("seaweed_escrita_fotografias", camera)
+        self.assertIn("seaweed_leitura_fotografias", camera)
+        self.assertNotIn("metadata_admin_password", camera)
+        self.assertIn("infra-v2-net", camera)
+
     def test_api_e_worker_usam_a_mesma_versao_de_pipeline(self):
         # A API enfileira/consulta e o worker processa: versões diferentes = resultados invisíveis.
         import re

@@ -1,4 +1,4 @@
-"""Captura imagem, persiste no MinIO e publica metadados MQTT após upload."""
+"""Captura imagem no SeaweedFS e publica metadados MQTT após upload conferido."""
 
 from datetime import datetime, timezone
 import logging
@@ -10,7 +10,7 @@ import threading
 import uuid
 
 import paho.mqtt.client as mqtt
-from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from camera_app.capture import carregar_arquivo, gerar_cena
 from camera_app.metadata import criar_metadados, serializar
@@ -43,10 +43,13 @@ def executar():
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     camera_id, modo, intervalo, porta, arquivo = configuracao()
+    bucket = os.getenv("CAMERA_BUCKET", "fotos-dev")
+    protegido = os.getenv("BUCKET_FOTOGRAFIAS_PROTEGIDAS", "")
+    if protegido and bucket != protegido:
+        raise ValueError("Camera deve usar o bucket protegido configurado.")
     armazenamento = Armazenamento(
-        os.getenv("MINIO_ENDPOINT", "http://minio:9000"),
-        os.environ["MINIO_ROOT_USER"],
-        os.environ["MINIO_ROOT_PASSWORD"],
+        os.getenv("ENDPOINT_S3_FOTOGRAFIAS", "http://seaweedfs:8333"),
+        bucket, protegido=bool(protegido),
     )
     parar = threading.Event()
     conectado = threading.Event()
@@ -96,26 +99,28 @@ def executar():
                 else:
                     imagem, content_type = carregar_arquivo(arquivo)
                     origem = "arquivo"
-                metadados = criar_metadados(camera_id, instante, imagem, content_type, origem)
+                metadados = criar_metadados(camera_id, instante, imagem, content_type, origem, bucket=bucket)
             except (ValueError, OSError) as erro:
                 LOG.warning("Nao foi possivel obter imagem: %s", erro)
                 parar.wait(intervalo)
                 continue
 
-            enviado_ao_minio = False
+            enviado_ao_seaweedfs = False
             tentativa = 0
-            while not enviado_ao_minio and not parar.is_set():
+            while not enviado_ao_seaweedfs and not parar.is_set():
                 try:
-                    armazenamento.enviar(imagem, metadados)
-                    enviado_ao_minio = True
-                except (BotoCoreError, ClientError, OSError) as erro:
+                    versao = armazenamento.enviar(imagem, metadados)
+                    if versao:
+                        metadados["version_id"] = versao
+                    enviado_ao_seaweedfs = True
+                except (BotoCoreError, ClientError, OSError, ValueError) as erro:
                     tentativa += 1
                     LOG.warning(
-                        "MinIO indisponivel (%s), tentativa %s; imagem pendente.",
+                        "Armazenamento SeaweedFS nao confirmado (%s), tentativa %s.",
                         type(erro).__name__, tentativa,
                     )
                     parar.wait(min(2 ** min(tentativa, 5), 30))
-            if not enviado_ao_minio:
+            if not enviado_ao_seaweedfs:
                 break
 
             payload = serializar(metadados)

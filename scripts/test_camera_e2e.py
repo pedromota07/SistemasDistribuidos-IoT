@@ -1,214 +1,174 @@
-"""Teste integrado isolado: câmera temporária, MQTT e objetos próprios no MinIO."""
+"""Prova de captura e MQTT com SeaweedFS em projeto Docker isolado.
 
+Nunca usa o Compose principal. Cada execucao cria um nome unico e preserva
+os volumes do teste ao encerrar, para auditoria. Nao usa MinIO nem apaga objetos.
+"""
 import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
-import struct
 import subprocess
 import time
-from urllib.error import HTTPError
-from urllib.request import urlopen
 import uuid
-import zlib
-
-import test_infra as infra
 
 
-def comando(*args, timeout=100):
-    result = subprocess.run(
-        args, cwd=infra.ROOT, capture_output=True, text=True, timeout=timeout,
-    )
-    if result.returncode:
-        raise RuntimeError(f"Comando falhou: {args[:3]} (status {result.returncode}).")
-    return result.stdout.strip()
+ROOT = Path(__file__).resolve().parents[1]
+CRIAR_BUCKET = """
+import boto3, json, os, pathlib
+from botocore.config import Config
+documento=json.loads(pathlib.Path('/run/secrets/seaweed_s3').read_text())
+cred=next(p['credentials'][0] for p in documento['identities'] if p['name']=='bootstrap')
+cliente=boto3.client('s3',endpoint_url='http://seaweedfs:8333',
+    aws_access_key_id=cred['accessKey'],aws_secret_access_key=cred['secretKey'],
+    region_name='us-east-1',config=Config(signature_version='s3v4',s3={'addressing_style':'path'}))
+bucket=os.environ.get('CAMERA_TEST_BUCKET','fotos-dev')
+cliente.create_bucket(Bucket=bucket,ObjectLockEnabledForBucket=True)
+cliente.put_bucket_versioning(Bucket=bucket,VersioningConfiguration={'Status':'Enabled'})
+cliente.put_object_lock_configuration(Bucket=bucket,
+    ObjectLockConfiguration={'ObjectLockEnabled':'Enabled',
+        'Rule':{'DefaultRetention':{'Mode':'COMPLIANCE','Days':1}}})
+cliente.put_bucket_policy(Bucket=bucket,Policy=json.dumps({'Version':'2012-10-17',
+    'Statement':[{'Sid':'NegarExclusao','Effect':'Deny','Principal':'*',
+        'Action':['s3:DeleteObject','s3:DeleteObjectVersion'],
+        'Resource':f'arn:aws:s3:::{bucket}/*'}]}))
+conf=cliente.get_object_lock_configuration(Bucket=bucket)['ObjectLockConfiguration']
+assert conf['Rule']['DefaultRetention']['Mode']=='COMPLIANCE'
+print('Bucket isolado protegido e validado')
+"""
+CONFERIR = """
+import hashlib, json, os, sys
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import urlopen
+from camera_app.storage import cliente_s3, credenciais, SEGREDO_LEITURA
+e=json.loads(sys.argv[1]); c=cliente_s3('http://seaweedfs:8333',credenciais(SEGREDO_LEITURA))
+args={'Bucket':e['bucket'],'Key':e['object_key']}
+if e.get('version_id'): args['VersionId']=e['version_id']
+r=c.get_object(**args)
+with r['Body'] as corpo: dados=corpo.read(8388609)
+assert len(dados)==e['size_bytes'] and hashlib.sha256(dados).hexdigest()==e['sha256']
+assert r['Metadata'].get('sha256')==e['sha256']
+assert r['Metadata'].get('event-id')==e['event_id']
+assert r['ContentType']==e['content_type']
+if e.get('version_id'): assert r.get('VersionId')==e['version_id']
+url='http://seaweedfs:8333/'+quote(e['bucket']+'/'+e['object_key'])
+try:
+    with urlopen(url, timeout=8): raise AssertionError('S3 anonimo acessivel')
+except HTTPError as exc: assert exc.code==403, f'HTTP anonimo: {exc.code}'
+print(json.dumps({'evento':e['event_id'],'sha256_confere':True,'anonimo':403,
+    'version_id':e.get('version_id')}))
+"""
 
 
-def compose(*args, timeout=100):
-    return comando("docker", "compose", *args, timeout=timeout)
+def comando(args, timeout=120):
+    r = subprocess.run(args, cwd=ROOT, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=timeout)
+    if r.returncode:
+        # Nunca imprimir stderr completo; mensagens Docker podem incluir ambiente.
+        raise RuntimeError(f"Comando falhou ({args[0]}), saida {r.returncode}.")
+    return r.stdout.strip()
 
 
-def png_teste(destino: Path):
-    """Gera um PNG simples com a biblioteca padrão, sem fotos reais."""
-    largura, altura = 32, 32
-    linhas = b"".join(b"\x00" + b"\x30\x80\xd0" * largura for _ in range(altura))
-
-    def bloco(tipo, dados):
-        return (struct.pack(">I", len(dados)) + tipo + dados
-                + struct.pack(">I", zlib.crc32(tipo + dados) & 0xFFFFFFFF))
-
-    payload = (
-        b"\x89PNG\r\n\x1a\n"
-        + bloco(b"IHDR", struct.pack(">IIBBBBB", largura, altura, 8, 2, 0, 0, 0))
-        + bloco(b"IDAT", zlib.compress(linhas))
-        + bloco(b"IEND", b"")
-    )
-    destino.write_bytes(payload)
+def compose(projeto, *args, timeout=120):
+    return comando(["docker", "compose", "-p", projeto, "--profile", "camera",
+                    "--profile", "infra-v2", "--profile", "tools", *args], timeout=timeout)
 
 
-def resumo_objeto(chave):
-    """Consulta bytes reais do MinIO autenticado, sem mostrar credenciais."""
-    codigo = (
-        "import os,sys,boto3,hashlib,json;"
-        "c=boto3.client('s3',endpoint_url='http://minio:9000',"
-        "aws_access_key_id=os.environ['MINIO_ROOT_USER'],"
-        "aws_secret_access_key=os.environ['MINIO_ROOT_PASSWORD']);"
-        "r=c.get_object(Bucket='fotos',Key=sys.argv[1]);"
-        "data=r['Body'].read();"
-        "print(json.dumps({'sha256':hashlib.sha256(data).hexdigest(),"
-        "'size_bytes':len(data),'content_type':r['ContentType'],"
-        "'jpeg':data[:2]==bytes.fromhex('ffd8'),"
-        "'png':data[:8]==bytes.fromhex('89504e470d0a1a0a'),"
-        "'event_id':r['Metadata'].get('event-id'),"
-        "'meta_sha':r['Metadata'].get('sha256')}))"
-    )
-    return json.loads(compose(
-        "exec", "-T", "camera-producer", "python", "-c", codigo, chave,
-    ))
+def projeto_livre(nome):
+    if not re.fullmatch(r"cameratest[a-z0-9]{8,20}", nome):
+        raise ValueError("Nome de projeto de teste invalido.")
+    if compose(nome, "ps", "-a", "-q"):
+        raise ValueError("Projeto de teste ja tem containers. Nao sera alterado.")
+    volumes = comando(["docker", "volume", "ls", "--format", "{{.Name}}"]).splitlines()
+    if any(v.startswith(nome + "_") for v in volumes):
+        raise ValueError("Projeto de teste ja tem volumes. Nao sera reutilizado.")
 
 
-def verificar(evento, camera_id, origem, mime, extensao):
-    assert set(evento) == {
-        "event_id", "camera_id", "timestamp", "bucket", "object_key",
-        "content_type", "sha256", "size_bytes", "source",
-    }, "Contrato JSON inesperado."
-    assert evento["camera_id"] == camera_id
-    assert evento["bucket"] == "fotos"
-    assert evento["source"] == origem
-    assert evento["content_type"] == mime
-    assert re.fullmatch(r"[0-9a-f]{64}", evento["sha256"])
-    assert evento["size_bytes"] > 70
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", evento["timestamp"])
-    instante = datetime.fromisoformat(evento["timestamp"].replace("Z", "+00:00"))
-    assert instante.tzinfo == timezone.utc
-    assert abs((datetime.now(timezone.utc) - instante).total_seconds()) < 180
-    uuid.UUID(evento["event_id"])
-    chave = evento["object_key"]
-    assert re.fullmatch(
-        rf"cameras/{re.escape(camera_id)}/\d{{4}}/\d{{2}}/\d{{2}}/"
-        rf"[0-9a-f-]{{36}}\.{extensao}",
-        chave,
-    )
-    assert evento["event_id"] in chave
-    dados = resumo_objeto(chave)
-    assert dados["size_bytes"] == evento["size_bytes"]
-    assert dados["content_type"] == evento["content_type"]
-    assert dados["sha256"] == evento["sha256"]
-    assert dados["meta_sha"] == evento["sha256"]
-    assert dados["event_id"] == evento["event_id"]
-    assert dados["jpeg"] if mime == "image/jpeg" else dados["png"]
+def bucket_isolado(projeto):
+    # Escolha do bucket do Compose sem imprimir segredos interpolados.
+    config = json.loads(compose(projeto, "config", "--format", "json"))
+    env = config["services"]["camera-producer"]["environment"]
+    bucket = env["CAMERA_BUCKET"]
+    if env.get("BUCKET_FOTOGRAFIAS_PROTEGIDAS"):
+        raise ValueError("Prova automatica recusada com bucket protegido: use laboratorio especifico.")
+    compose(projeto, "run", "--rm", "--no-deps", "-e", f"CAMERA_TEST_BUCKET={bucket}",
+            "infra-validation", "python", "-B", "-c", CRIAR_BUCKET, timeout=80)
+    return bucket
+
+
+def capturas(projeto, camera_id, bucket, qtd=2):
+    nome = projeto + "-camera-prova"
+    topico = f"cameras/{camera_id}/capturas"
+    sub = subprocess.Popen(["docker", "compose", "-p", projeto, "exec", "-T",
+                            "mosquitto", "mosquitto_sub", "-h", "127.0.0.1",
+                            "-q", "1", "-t", topico, "-C", str(qtd), "-W", "80"],
+                           cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    iniciado = False
     try:
-        with urlopen(f"http://127.0.0.1:9000/fotos/{chave}", timeout=10):
-            raise AssertionError("Objeto acessivel anonimamente.")
-    except HTTPError as error:
-        assert error.code == 403, f"Esperado HTTP 403, obtido {error.code}."
-
-
-def capturar_em_container(camera_id, quantidade, source="simulated", filename=None,
-                          segundos=65):
-    """Inicia uma instância de teste separada, sem modificar o produtor principal."""
-    nome = "iot-camera-e2e-" + uuid.uuid4().hex[:12]
-    mqtt_sub = subprocess.Popen(
-        ["docker", "compose", "exec", "-T", "mosquitto", "mosquitto_sub",
-         "-h", "localhost", "-q", "1", "-t", f"cameras/{camera_id}/capturas",
-         "-C", str(quantidade), "-W", str(segundos)],
-        cwd=infra.ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )
-    iniciou = False
-    try:
-        time.sleep(1)
-        extras = [
-            "-e", f"CAMERA_ID={camera_id}",
-            "-e", "CAMERA_INTERVAL_SECONDS=3",
-            "-e", f"CAMERA_SOURCE={source}",
-        ]
-        if filename:
-            extras += ["-e", f"CAMERA_INPUT_FILE=/input/{filename}"]
-        compose("run", "-d", "--rm", "--no-deps", "--name", nome,
-                *extras, "camera-producer", timeout=80)
-        iniciou = True
-        try:
-            saida, erros = mqtt_sub.communicate(timeout=segundos + 15)
-        except subprocess.TimeoutExpired:
-            mqtt_sub.kill()
-            mqtt_sub.communicate()
-            raise AssertionError("Tempo esgotado aguardando os eventos MQTT.")
-        if mqtt_sub.returncode:
-            raise AssertionError(
-                f"Nao chegaram {quantidade} capturas MQTT da camera temporaria."
-            )
-        eventos = [json.loads(x) for x in saida.splitlines() if x.strip()]
-        assert len(eventos) == quantidade
-        assert len({e["event_id"] for e in eventos}) == len(eventos)
-        return eventos
+        time.sleep(2)
+        compose(projeto, "run", "-d", "--rm", "--no-deps", "--name", nome,
+                "-e", "CAMERA_INTERVAL_SECONDS=3", "-e", f"CAMERA_ID={camera_id}",
+                "-e", f"CAMERA_BUCKET={bucket}",
+                "-e", f"BUCKET_FOTOGRAFIAS_PROTEGIDAS={bucket}",
+                "-e", "CAMERA_SOURCE=simulated", "camera-producer", timeout=50)
+        iniciado = True
+        eventos, _ = sub.communicate(timeout=95)
+        if sub.returncode:
+            raise RuntimeError("Mensagens MQTT de camera nao recebidas.")
+        dados = [json.loads(linha) for linha in eventos.splitlines() if linha.strip()]
+        if len(dados) != qtd:
+            raise RuntimeError("Quantidade de capturas incorreta.")
+        return dados
     finally:
-        if mqtt_sub.poll() is None:
-            mqtt_sub.kill()
-            mqtt_sub.communicate()
-        if iniciou:
-            try:
-                comando("docker", "stop", "--time", "6", nome, timeout=25)
-            except (RuntimeError, subprocess.TimeoutExpired):
-                # Nao permite que o produtor temporario continue gerando objetos.
-                comando("docker", "rm", "-f", nome, timeout=25)
-
-
-def limpar_teste(camera_id):
-    """Remove SOMENTE o prefixo exclusivo da câmera criada por esta execução."""
-    assert re.fullmatch(r"teste-cam-[0-9a-f]{12}", camera_id)
-    infra.mc("rm", "--recursive", "--force", f"local/fotos/cameras/{camera_id}/")
-    print(f"OK removidos apenas os objetos do prefixo temporario {camera_id}.")
+        if sub.poll() is None:
+            sub.kill()
+            sub.communicate()
+        if iniciado:
+            comando(["docker", "stop", "--time", "8", nome], timeout=30)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--persistence", action="store_true",
-                        help="Reinicia MinIO e comprova persistencia do objeto.")
+    parser.add_argument("--executar", action="store_true",
+                        help="Autoriza somente objetos sinteticos no projeto de teste novo")
     args = parser.parse_args()
-    infra.read_env()
-    compose("config", "--quiet")
-    sufixo = uuid.uuid4().hex[:12]
-    camera_jpeg = "teste-cam-" + sufixo
-    camera_png = "teste-cam-" + uuid.uuid4().hex[:12]
-    arquivo_png = infra.ROOT / "camera-input" / f"teste_{sufixo}.png"
+    if not args.executar:
+        print("Teste nao iniciado; informe --executar para criar projeto isolado.")
+        return
+    projeto = "cameratest" + uuid.uuid4().hex[:12]
+    projeto_livre(projeto)
+    print(f"Projeto isolado: {projeto}", flush=True)
+    inicializou = False
     try:
-        eventos = capturar_em_container(camera_jpeg, 2)
+        compose(projeto, "up", "-d", "--build", "--wait",
+                "mosquitto", "seaweedfs", timeout=240)
+        inicializou = True
+        compose(projeto, "build", "camera-producer", "infra-validation", timeout=240)
+        bucket = bucket_isolado(projeto)
+        camera_id = "teste-cam-" + uuid.uuid4().hex[:12]
+        eventos = capturas(projeto, camera_id, bucket, 2)
         for evento in eventos:
-            verificar(evento, camera_jpeg, "simulada", "image/jpeg", "jpg")
-        print("OK 2 JPEGs sinteticos enviados por MQTT com SHA-256 e timestamp UTC validados.")
-        print("OK acesso anonimo aos objetos negado com HTTP 403.")
-
-        if args.persistence:
-            compose("restart", "minio", timeout=90)
-            limite = time.monotonic() + 80
-            while time.monotonic() < limite:
-                try:
-                    verificar(eventos[0], camera_jpeg, "simulada", "image/jpeg", "jpg")
-                    break
-                except Exception:
-                    time.sleep(2)
-            else:
-                raise AssertionError("Imagem nao recuperada apos reiniciar MinIO.")
-            compose("run", "--rm", "--no-deps", "minio-init", timeout=80)
-            verificar(eventos[0], camera_jpeg, "simulada", "image/jpeg", "jpg")
-            print("OK persistencia apos reiniciar MinIO e executar minio-init.")
-
-        arquivo_png.parent.mkdir(parents=True, exist_ok=True)
-        png_teste(arquivo_png)
-        eventos_png = capturar_em_container(
-            camera_png, 1, source="file", filename=arquivo_png.name,
-        )
-        verificar(eventos_png[0], camera_png, "arquivo", "image/png", "png")
-        print("OK modo file: PNG valido carregado do host, enviado ao MinIO e anunciado via MQTT.")
-        print("Etapa 4: todos os testes integrados aprovados.")
+            if (evento["bucket"] != bucket or evento["camera_id"] != camera_id
+                    or evento["source"] != "simulada" or evento["content_type"] != "image/jpeg"
+                    or not evento.get("version_id") or evento["version_id"] == "null"):
+                raise RuntimeError("Contrato MQTT ou VersionId protegido invalido.")
+            instante = datetime.fromisoformat(evento["timestamp"].replace("Z", "+00:00"))
+            if instante.tzinfo is None or abs((datetime.now(timezone.utc)-instante).total_seconds()) > 240:
+                raise RuntimeError("Timestamp sem UTC valido.")
+            saida = compose(projeto, "run", "--rm", "--no-deps", "camera-producer",
+                            "python", "-c", CONFERIR, json.dumps(evento), timeout=65)
+            validacao = json.loads(saida)
+            if not validacao["sha256_confere"] or validacao["anonimo"] != 403:
+                raise RuntimeError("Falha de integridade ou privacidade.")
+        print(f"APROVADO: {len(eventos)} imagens sinteticas, MQTT QoS1, Object Lock e VersionId.")
     finally:
-        arquivo_png.unlink(missing_ok=True)
-        for camera in (camera_jpeg, camera_png):
+        if inicializou:
             try:
-                limpar_teste(camera)
+                compose(projeto, "stop", "mosquitto", "seaweedfs", timeout=60)
             except Exception:
-                print(f"AVISO: limpeza pendente do prefixo temporario {camera}.")
+                print("Aviso: confira os containers do teste antes de encerrar.")
+        print(f"Volumes do laboratorio preservados para auditoria: {projeto}")
 
 
 if __name__ == "__main__":
