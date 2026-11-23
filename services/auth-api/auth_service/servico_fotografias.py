@@ -3,12 +3,12 @@
 Protocolo (cada passo é idempotente e nada é apagado em caso de falha):
 1. INSERT da linha em `reservado` com foto_id, chave, tamanho e SHA-256;
 2. PUT condicional (`If-None-Match: *`) dos bytes originais: nunca sobrescreve;
-3. HEAD com a identidade de leitura: confere tamanho e SHA-256 do objeto;
-4. UPDATE para `armazenado`.
+3. GET confere metadados e SHA-256. Para um bucket protegido, usa a versão retornada pelo PUT
+   e verifica a retenção COMPLIANCE.
+4. Confirma o armazenamento e enfileira a análise na mesma transação.
 
 Falha em 2 ou 3 → linha `erro` (ou `reservado`, se o banco também falhar).
-Falha em 4 → objeto existe e linha continua pendente: repetir o envio com a
-mesma Idempotency-Key, ou executar a reconciliação, conclui o registro.
+Após falha em 4, a reconciliação de uma reserva protegida seleciona uma única versão íntegra.
 """
 from datetime import datetime, timezone
 import hashlib
@@ -21,7 +21,7 @@ from auth_service.armazenamento_fotografias import (
     ArmazenamentoFotografias, ConfiguracaoArmazenamento, ObjetoExistente,
 )
 from auth_service.fotografias import FalhaFotografia, validar_chave_idempotencia, validar_imagem
-from auth_service.repositorio_fotografias import ReservaDuplicada, obter_repositorio_fotografias
+from auth_service.repositorio_fotografias import ReferenciaDivergente, ReservaDuplicada, obter_repositorio_fotografias
 
 registro_log = logging.getLogger("uvicorn.error")
 
@@ -55,6 +55,7 @@ class ServicoFotografias:
             "fonte_horario": horario.fonte_horario, "capturada_em_local": horario.capturada_em_local,
             "offset_captura": horario.offset_captura, "capturada_em_utc": horario.capturada_em_utc,
             "chave_idempotencia": chave_idempotencia,
+            "bucket_objeto": self.armazenamento.configuracao.bucket_protegido,
         }
         try:
             reservado = self.repositorio.reservar(registro)
@@ -69,29 +70,52 @@ class ServicoFotografias:
         if existente["sha256"] != resumo or existente["tamanho_bytes"] != len(conteudo):
             raise FalhaFotografia("idempotencia_conflitante", 409, foto_id=existente["foto_id"])
         if existente["estado_armazenamento"] == "armazenado":
-            return existente
+            return self._validar_armazenada(existente)
         return self._armazenar(existente, conteudo)   # retomada de envio anterior incompleto
+
+    def _conferir(self, registro, versao, *, exigir_retencao=False):
+        return self.armazenamento.conferir(
+            registro["chave_objeto"], registro["tamanho_bytes"], registro["sha256"],
+            bucket=registro.get("bucket_objeto"), versao=versao, foto_id=registro["foto_id"],
+            retencao_desde=registro["enviada_em"] if exigir_retencao else None,
+        )
+
+    def _validar_armazenada(self, registro):
+        if not self._conferir(registro, registro.get("versao_objeto")):
+            raise FalhaFotografia("inconsistencia_armazenamento", 500, foto_id=str(registro["foto_id"]))
+        return registro
 
     def _armazenar(self, registro, conteudo):
         foto_id = str(registro["foto_id"])
+        bucket = registro.get("bucket_objeto")
+        versao = None
         try:
-            try:
-                self.armazenamento.gravar(registro["chave_objeto"], conteudo, registro["mime"],
-                                          foto_id, registro["sha256"])
-            except ObjetoExistente:
-                pass   # tentativa anterior gravou; a conferência abaixo decide
-            confere = self.armazenamento.conferir(registro["chave_objeto"], registro["tamanho_bytes"],
-                                                  registro["sha256"])
+            if bucket is not None and bucket != self.armazenamento.configuracao.bucket_protegido:
+                raise FalhaFotografia("registro_pendente", 503)
+            if bucket is not None or self.armazenamento.configuracao.bucket_protegido is None:
+                try:
+                    versao = self.armazenamento.gravar(registro["chave_objeto"], conteudo, registro["mime"],
+                                                      foto_id, registro["sha256"], bucket=bucket)
+                except ObjetoExistente:
+                    if bucket is not None:
+                        atual = self.obter(foto_id)
+                        if atual["estado_armazenamento"] == "armazenado":
+                            return self._validar_armazenada(atual)
+                        raise FalhaFotografia("registro_pendente", 503) from None
+            confere = self._conferir(registro, versao, exigir_retencao=bucket is not None)
         except FalhaFotografia as falha:
-            self._registrar_erro(foto_id, falha.codigo)
+            if falha.codigo != "registro_pendente":
+                self._registrar_erro(foto_id, falha.codigo)
             raise FalhaFotografia(falha.codigo, falha.estado_http, foto_id=foto_id) from None
+        except psycopg.Error:
+            raise FalhaFotografia("registro_pendente", 503, foto_id=foto_id) from None
         if not confere:
             # Objeto ausente após PUT aceito, ou conteúdo diferente na mesma chave: não sobrescrever.
             self._registrar_erro(foto_id, "inconsistencia_armazenamento")
             raise FalhaFotografia("inconsistencia_armazenamento", 500, foto_id=foto_id)
         try:
-            return self.repositorio.marcar_armazenada(foto_id)
-        except psycopg.Error:
+            return self.repositorio.marcar_armazenada(foto_id, versao)
+        except (psycopg.Error, ReferenciaDivergente):
             registro_log.warning("fotografia_registro_pendente foto_id=%s", foto_id)
             raise FalhaFotografia("registro_pendente", 503, foto_id=foto_id) from None
 
@@ -112,24 +136,39 @@ class ServicoFotografias:
         registro = self.obter(foto_id)
         if registro["estado_armazenamento"] != "armazenado":
             raise FalhaFotografia("armazenamento_pendente", 409, foto_id=str(foto_id))
-        conteudo = self.armazenamento.ler(registro["chave_objeto"], registro["tamanho_bytes"])
+        conteudo = self.armazenamento.ler(registro["chave_objeto"], registro["tamanho_bytes"],
+                                        bucket=registro.get("bucket_objeto"), versao=registro.get("versao_objeto"))
         # Conferência na saída: comprimento e hash iguais aos registrados no recebimento.
         if len(conteudo) != registro["tamanho_bytes"] or hashlib.sha256(conteudo).hexdigest() != registro["sha256"]:
             registro_log.error("fotografia_objeto_divergente foto_id=%s", foto_id)
             raise FalhaFotografia("inconsistencia_armazenamento", 500, foto_id=str(foto_id))
         return registro, conteudo
 
-    def reconciliar_pendentes(self, idade_minima_segundos=60, limite=100):
+    def reconciliar_pendentes(self, idade_minima_segundos=60, limite=100, *, catalogo=None, foto_id=None):
         """Conclui linhas cujo objeto já está íntegro no S3. Nunca apaga linha nem objeto."""
         resumo = {"concluidas": 0, "sem_objeto": 0, "falhas": 0}
-        for registro in self.repositorio.listar_pendentes(idade_minima_segundos, limite):
+        if foto_id is None:
+            pendentes = self.repositorio.listar_pendentes(idade_minima_segundos, limite)
+        else:
+            registro = self.obter(foto_id)
+            pendentes = [registro] if registro["estado_armazenamento"] != "armazenado" else []
+        for registro in pendentes:
             try:
-                if self.armazenamento.conferir(registro["chave_objeto"], registro["tamanho_bytes"], registro["sha256"]):
-                    self.repositorio.marcar_armazenada(registro["foto_id"])
+                versao = None
+                if registro.get("bucket_objeto") is not None:
+                    if catalogo is None:
+                        resumo["falhas"] += 1
+                        continue
+                    versao = self.armazenamento.recuperar_versao(registro, catalogo)
+                    confere = versao is not None
+                else:
+                    confere = self._conferir(registro, None)
+                if confere:
+                    self.repositorio.marcar_armazenada(registro["foto_id"], versao)
                     resumo["concluidas"] += 1
                 else:
                     resumo["sem_objeto"] += 1   # cliente precisa reenviar com a mesma Idempotency-Key
-            except (FalhaFotografia, psycopg.Error):
+            except (FalhaFotografia, psycopg.Error, ReferenciaDivergente):
                 resumo["falhas"] += 1
         return resumo
 

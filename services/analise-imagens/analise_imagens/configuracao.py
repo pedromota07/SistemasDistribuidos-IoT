@@ -13,6 +13,7 @@ SEGREDO_SENHA_BANCO = Path("/run/secrets/metadata_worker_password")
 SEGREDOS_PROIBIDOS = (Path("/run/secrets/seaweed_escrita_fotografias"), Path("/run/secrets/seaweed_s3"),
                       Path("/run/secrets/metadata_admin_password"), Path("/run/secrets/metadata_app_password"))
 CLASSES_PADRAO = ("cup", "vase", "potted plant")
+SUFIXOS_OCR = ("-ocr-det", "-ocr-sempre")
 
 
 class ConfiguracaoInvalida(Exception):
@@ -46,6 +47,17 @@ def booleano(nome, padrao):
     return valor == "1"
 
 
+def versao_pipeline_configurada(ocr_sem_deteccao):
+    versao = os.getenv("VERSAO_PIPELINE_ANALISE", "yolov8s-coco-tesseract-v3")
+    sufixo = SUFIXOS_OCR[1 if ocr_sem_deteccao else 0]
+    if not versao.endswith(SUFIXOS_OCR):
+        versao += sufixo
+    if (not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", versao) or not versao.endswith(sufixo)
+            or versao.removesuffix(sufixo) in ("yolov8s-coco-tesseract-v1", "yolov8s-coco-tesseract-v2")):
+        raise ConfiguracaoInvalida("VERSAO_PIPELINE_ANALISE")
+    return versao
+
+
 def identificador_worker():
     # Hostname do contêiner + sufixo aleatório: distingue réplicas e reinícios.
     base = re.sub(r"[^A-Za-z0-9._-]", "-", socket.gethostname())[:60] or "worker"
@@ -76,21 +88,24 @@ class ConfiguracaoWorker:
     host_banco: str
     nome_banco: str
     threads_inferencia: int
-    # OCR da imagem inteira também sem cup/vase/potted plant (v3). "0" volta à regra da v2.
-    ocr_sem_deteccao: bool = True
+    ocr_sem_deteccao: bool = False
     dono: str = field(default_factory=identificador_worker)
+    reconciliar_fotografias: bool = False
 
     @classmethod
     def ambiente(cls):
-        versao = os.getenv("VERSAO_PIPELINE_ANALISE", "yolov8s-coco-tesseract-v3")
+        ocr_sem_deteccao = booleano("OCR_SEM_DETECCAO", False)
+        versao = versao_pipeline_configurada(ocr_sem_deteccao)
         idiomas = os.getenv("IDIOMAS_OCR", "por+eng")
         classes = tuple(c.strip() for c in os.getenv("CLASSES_INTERESSE", ",".join(CLASSES_PADRAO)).split(",") if c.strip())
         sha256 = os.getenv("SHA256_MODELO_YOLO", "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a")
         caminho = Path(os.getenv("CAMINHO_MODELO_YOLO", "/modelos/yolov8s.pt"))
-        if (not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", versao) or not re.fullmatch(r"[a-z]{3}(\+[a-z]{3}){0,3}", idiomas)
+        if (not re.fullmatch(r"[a-z]{3}(\+[a-z]{3}){0,3}", idiomas)
                 or not classes or any(not re.fullmatch(r"[a-z][a-z ]{0,39}", c) for c in classes)
                 or not re.fullmatch(r"[0-9a-f]{64}", sha256) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", caminho.name)):
             raise ConfiguracaoInvalida("parametros")
+        if not ocr_sem_deteccao and set(classes) != set(CLASSES_PADRAO):
+            raise ConfiguracaoInvalida("CLASSES_INTERESSE")
         return cls(
             versao_pipeline=versao, caminho_modelo=caminho, sha256_modelo=sha256, nome_modelo=caminho.name,
             limiar_confianca=decimal("LIMIAR_CONFIANCA_YOLO", 0.35, 0, 1),
@@ -110,7 +125,8 @@ class ConfiguracaoWorker:
             host_banco=os.getenv("HOST_BANCO_METADADOS", "metadata-db"),
             nome_banco=os.getenv("NOME_BANCO_METADADOS", "agricultura"),
             threads_inferencia=inteiro("THREADS_INFERENCIA", 2, 1, 16),
-            ocr_sem_deteccao=booleano("OCR_SEM_DETECCAO", True),
+            ocr_sem_deteccao=ocr_sem_deteccao,
+            reconciliar_fotografias=booleano("RECONCILIAR_TAREFAS_ANALISE", False),
         )
 
 

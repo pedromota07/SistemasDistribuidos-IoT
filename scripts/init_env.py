@@ -4,6 +4,14 @@ import secrets
 from pathlib import Path
 
 
+# A leitura do InfluxDB remoto é opcional. A API informa indisponibilidade
+# enquanto esses parâmetros não forem configurados com valores reais.
+INFLUX_LEITURA_OPCIONAL = {
+    "URL_INFLUX_LEITURA", "ORGANIZACAO_INFLUX_LEITURA", "BUCKET_INFLUX_LEITURA",
+    "MEDICAO_INFLUX_LEITURA", "TOKEN_INFLUX_LEITURA",
+}
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     values = {}
@@ -20,7 +28,7 @@ def main():
     for key in values:
         if key.startswith(("METADATA_", "SEAWEED_")):
             values[key] = secrets.token_hex(32)
-    if any(not value.strip() for value in values.values()):
+    if any(not value.strip() for key, value in values.items() if key not in INFLUX_LEITURA_OPCIONAL):
         raise SystemExit("Ha valores vazios em .env.example; corrija-os antes de continuar.")
     try:
         with (root / ".env").open("x", encoding="utf-8", newline="\n") as stream:

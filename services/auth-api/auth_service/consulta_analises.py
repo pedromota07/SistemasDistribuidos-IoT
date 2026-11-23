@@ -12,7 +12,7 @@ from auth_service.repositorio_fotografias import versao_pipeline_configurada
 EstadoOcr = Literal["nao_executado", "texto_encontrado", "sem_texto", "erro"]
 # Por que o OCR não foi executado (somente quando estado_ocr = nao_executado). Derivado de
 # invariantes do worker: a imagem inteira só fica sem OCR quando o YOLO não encontrou classe
-# de interesse E o worker roda com OCR_SEM_DETECCAO=0 (na v3 o padrão é 1: OCR sempre); uma
+# de interesse e o worker roda com OCR_SEM_DETECCAO=0; uma
 # região só fica sem OCR quando excede MAXIMO_REGIOES_OCR.
 MotivoOcr = Literal["sem_deteccao_relevante", "limite_regioes_ocr"]
 
@@ -90,8 +90,9 @@ class RepositorioConsultaAnalises:
         self.conexao = conexao
         self.versao_pipeline = versao_pipeline or versao_pipeline_configurada()
 
-    def obter(self, foto_id):
+    def obter(self, foto_id, versao_pipeline=None):
         """Devolve None se a fotografia não existe; sem colunas internas (chave S3, dono da reserva)."""
+        versao = versao_pipeline or self.versao_pipeline
         with self.conexao() as conexao:
             # O worker pode concluir entre os SELECTs de tarefa, resultado e detecções.
             conexao.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -105,19 +106,19 @@ class RepositorioConsultaAnalises:
                 "CASE WHEN estado='pendente' THEN proxima_execucao END AS proxima_execucao, erro_codigo, "
                 "(estado='processando' AND reserva_expira_em < now()) AS reserva_expirada "
                 "FROM app.tarefas_analise WHERE foto_id=%s AND versao_pipeline=%s",
-                (foto_id, self.versao_pipeline)).fetchone()
+                (foto_id, versao)).fetchone()
             resultado = conexao.execute(
                 "SELECT modelo, modelo_sha256, limiar_confianca, tamanho_inferencia, classes_interesse, largura, altura, "
                 "estado_ocr, texto_ocr, idiomas_ocr, versao_tesseract, duracao_ms, concluido_em "
                 "FROM app.resultados_analise WHERE foto_id=%s AND versao_pipeline=%s",
-                (foto_id, self.versao_pipeline)).fetchone()
+                (foto_id, versao)).fetchone()
             deteccoes = []
             if resultado:
                 deteccoes = conexao.execute(
                     "SELECT indice, classe, confianca, x_min, y_min, x_max, y_max, estado_ocr, texto_ocr "
                     "FROM app.deteccoes_analise WHERE foto_id=%s AND versao_pipeline=%s ORDER BY indice",
-                    (foto_id, self.versao_pipeline)).fetchall()
-        return montar_analise(foto, tarefa, resultado, deteccoes, self.versao_pipeline)
+                    (foto_id, versao)).fetchall()
+        return montar_analise(foto, tarefa, resultado, deteccoes, versao)
 
 
 def montar_analise(foto, tarefa, resultado, deteccoes, versao_pipeline):
@@ -133,7 +134,7 @@ def montar_analise(foto, tarefa, resultado, deteccoes, versao_pipeline):
                 motivo_ocr="limite_regioes_ocr" if d["estado_ocr"] == "nao_executado" else None) for d in deteccoes])
     # fotografias.estado_analise acompanha a tarefa alterada por último, de QUALQUER versão.
     # A resposta descreve a versão consultada: vale o estado da tarefa dela; foto armazenada
-    # ainda sem tarefa desta versão aguarda a reconciliação do worker (pendente).
+    # armazenada sem tarefa desta versão é apresentada como pendente, com tarefa nula.
     if tarefa:
         estado_analise = tarefa["estado"]
     elif foto["estado_armazenamento"] == "armazenado":

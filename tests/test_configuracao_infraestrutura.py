@@ -4,12 +4,41 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import init_env
 from inicializar_ambiente_local import prepare, parse_env, s3_config, SECRET_KEYS
 
 
 class TestConfiguracaoInfra(unittest.TestCase):
+    def test_instalacao_nova_aceita_influx_remoto_sem_credenciais(self):
+        opcionais = ("URL", "ORGANIZACAO", "BUCKET", "MEDICAO", "TOKEN")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            exemplo = root / ".env.example"
+            exemplo.write_text("AUTH_ISSUER=local\n" + "".join(f"{campo}_INFLUX_LEITURA=\n" for campo in opcionais),
+                               encoding="utf-8")
+            with patch.object(init_env, "__file__", str(root / "scripts" / "init_env.py")):
+                init_env.main()
+                prepare(root)
+                env = root / ".env"
+                original = env.read_bytes()
+                valores = parse_env(env.read_text(encoding="utf-8"))
+                self.assertTrue(all(valores[f"{campo}_INFLUX_LEITURA"] == "" for campo in opcionais))
+                with self.assertRaises(SystemExit):
+                    init_env.main()
+                self.assertEqual(env.read_bytes(), original)
+
+    def test_instalacao_nova_ainda_recusa_parametro_obrigatorio_vazio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".env.example").write_text("AUTH_ISSUER=\n", encoding="utf-8")
+            with patch.object(init_env, "__file__", str(root / "scripts" / "init_env.py")):
+                with self.assertRaises(SystemExit):
+                    init_env.main()
+            self.assertFalse((root / ".env").exists())
+
     def test_preserva_credenciais_e_reexecucao(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -46,6 +75,14 @@ class TestConfiguracaoInfra(unittest.TestCase):
         self.assertEqual(roles["reader"], ["Read:fotos-dev"])
         self.assertTrue(all(":" in action for actions in roles.values() for action in actions))
 
+    def test_bucket_protegido_recebe_escrita_e_preserva_leitura_legada(self):
+        config = s3_config({**{k: "a" * 64 for k in SECRET_KEYS}, "BUCKET_FOTOGRAFIAS": "fotos-legadas",
+                            "BUCKET_FOTOGRAFIAS_PROTEGIDAS": "fotos-protegidas"})
+        roles = {i["name"]: i["actions"] for i in config["identities"]}
+        self.assertEqual(roles["uploader"], ["Write:fotos-protegidas"])
+        self.assertEqual(roles["reader"], ["Read:fotos-legadas", "Read:fotos-protegidas"])
+        self.assertIn("List:fotos-protegidas", roles["bootstrap"])
+
     def test_api_recebe_somente_escritor_e_leitor_de_fotografias(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -77,7 +114,10 @@ class TestConfiguracaoInfra(unittest.TestCase):
         for servico in ("auth-api", "analise-imagens", "validacao-analises"):
             bloco = compose.split(f"\n  {servico}:\n", 1)[1].split("\n\n", 1)[0]
             self.assertIn("VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise", bloco)
+            self.assertIn("OCR_SEM_DETECCAO: *ocr_sem_deteccao", bloco)
         self.assertEqual(compose.count("${VERSAO_PIPELINE_ANALISE"), 1)
+        self.assertIn("x-ocr-sem-deteccao: &ocr_sem_deteccao ${OCR_SEM_DETECCAO:-0}", compose)
+        self.assertIn("RECONCILIAR_TAREFAS_ANALISE: ${RECONCILIAR_TAREFAS_ANALISE:-0}", compose)
         api = (raiz / "services/auth-api/auth_service/repositorio_fotografias.py").read_text(encoding="utf-8")
         worker = (raiz / "services/analise-imagens/analise_imagens/configuracao.py").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'^VERSAO_PIPELINE_PADRAO = "([^"]+)"$', api, re.M), [padrao])

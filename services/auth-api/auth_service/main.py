@@ -34,6 +34,7 @@ from auth_service.fotografias import (
 )
 from auth_service.servico_fotografias import obter_servico_fotografias
 from auth_service.consulta_analises import AnalisePublica, obter_repositorio_analises
+from auth_service.repositorio_fotografias import PADRAO_VERSAO_PIPELINE, versao_pipeline_configurada
 import base64
 from auth_service.limitacao import LimiteExcedido, obter_limitador
 from auth_service.tokens import configuracao_usuarios, emitir_token_usuario
@@ -49,6 +50,7 @@ async def lifespan(app: FastAPI):
     # Recusa iniciar com credenciais ausentes ou demonstrativas.
     Configuracao.ambiente()
     configuracao_usuarios()
+    versao_pipeline_configurada()
     hash_ficticio()
     yield
 
@@ -129,9 +131,14 @@ def consultar_fotografia(foto_id: UUID, usuario=Depends(exigir_consulta_fotograf
 
 @app.get("/api/fotografias/{foto_id}/analise", response_model=AnalisePublica,
          summary="Consultar estado e resultado da análise (YOLOv8 + Tesseract) já persistidos")
-def consultar_analise(foto_id: UUID, usuario=Depends(exigir_consulta_fotografias)):
+def consultar_analise(
+    foto_id: UUID,
+    versao_pipeline: str | None = Query(default=None, pattern=f"^{PADRAO_VERSAO_PIPELINE.pattern}$",
+                                       description="Versão exata a consultar. O padrão é a versão ativa."),
+    usuario=Depends(exigir_consulta_fotografias),
+):
     # Somente leitura do PostgreSQL: nenhuma inferência é disparada por esta rota.
-    analise = obter_repositorio_analises().obter(foto_id)
+    analise = obter_repositorio_analises().obter(foto_id, versao_pipeline)
     if analise is None:
         raise FalhaFotografia("fotografia_inexistente", 404)
     return analise

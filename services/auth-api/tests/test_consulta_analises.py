@@ -1,5 +1,6 @@
 """Rota GET /api/fotografias/{id}/analise com JWT real e dados persistidos simulados."""
 from datetime import datetime, timedelta, timezone
+import os
 import secrets
 import unittest
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from auth_service.banco_dados import obter_repositorio
 from auth_service.consulta_analises import montar_analise
 from auth_service.main import app
+from auth_service.repositorio_fotografias import versao_pipeline_configurada
 from auth_service.tokens import Configuracao, ConfiguracaoUsuarios, configuracao_usuarios, emitir_token, emitir_token_usuario
 from test_autenticacao import RepositorioMemoria
 
@@ -20,9 +22,11 @@ class RepositorioAnalisesFalso:
     def __init__(self):
         self.dados = {}
         self.chamadas = 0
+        self.versao_solicitada = None
 
-    def obter(self, foto_id):
+    def obter(self, foto_id, versao_pipeline=None):
         self.chamadas += 1
+        self.versao_solicitada = versao_pipeline
         return self.dados.get(str(foto_id))
 
 
@@ -72,6 +76,25 @@ class TestConsultaAnalises(unittest.TestCase):
         self.assertEqual(self.cliente.get(f"/api/fotografias/{uuid.uuid4()}/analise",
                                           headers=self.cabecalho(self.cliente_humano)).status_code, 404)
         self.assertEqual(self.cliente.get("/api/fotografias/x/analise", headers=self.cabecalho(self.cliente_humano)).status_code, 422)
+
+    def test_consulta_encaminha_versao_exata_e_recusa_formato_invalido(self):
+        foto_id = self.registrar("pendente", tarefa("pendente"))
+        rota = f"/api/fotografias/{foto_id}/analise"
+        cabecalho = self.cabecalho(self.cliente_humano)
+        historica = "yolov8s-coco-tesseract-v2"
+        self.assertEqual(self.cliente.get(rota, headers=cabecalho, params={"versao_pipeline": historica}).status_code, 200)
+        self.assertEqual(self.repositorio.versao_solicitada, historica)
+        self.assertEqual(self.cliente.get(rota, headers=cabecalho, params={"versao_pipeline": "../x"}).status_code, 422)
+        self.assertEqual(self.repositorio.chamadas, 1)
+
+    def test_versao_ativa_distingue_modo_e_recusa_rotulo_incompativel(self):
+        base = "yolov8s-coco-tesseract-v3"
+        for modo, sufixo in (("0", "-ocr-det"), ("1", "-ocr-sempre")):
+            with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": base, "OCR_SEM_DETECCAO": modo}):
+                self.assertEqual(versao_pipeline_configurada(), base + sufixo)
+        with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": base + "-ocr-sempre", "OCR_SEM_DETECCAO": "0"}):
+            with self.assertRaises(ValueError):
+                versao_pipeline_configurada()
 
     def test_estados_pendente_processando_erro_e_sem_tarefa(self):
         casos = [("pendente", tarefa("pendente", proxima_execucao=AGORA)),

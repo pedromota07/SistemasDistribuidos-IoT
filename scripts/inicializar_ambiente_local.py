@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import secrets
 
 from init_env import main as init_legacy
@@ -32,11 +33,18 @@ def parse_env(text):
 
 
 def s3_config(values):
+    legado = values.get("BUCKET_FOTOGRAFIAS") or BUCKET
+    protegido = values.get("BUCKET_FOTOGRAFIAS_PROTEGIDAS")
+    buckets = [legado]
+    if protegido:
+        if protegido == legado or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", protegido):
+            raise ValueError("Bucket protegido inválido.")
+        buckets.append(protegido)
     identities = []
     for label, prefix, actions in (
-        ("bootstrap", "ADMIN", [f"Admin:{BUCKET}", f"Read:{BUCKET}", f"List:{BUCKET}"]),
-        ("uploader", "UPLOAD", [f"Write:{BUCKET}"]),
-        ("reader", "READ", [f"Read:{BUCKET}"]),
+        ("bootstrap", "ADMIN", [f"{acao}:{bucket}" for bucket in buckets for acao in ("Admin", "Read", "List")]),
+        ("uploader", "UPLOAD", [f"Write:{protegido or legado}"]),
+        ("reader", "READ", [f"Read:{bucket}" for bucket in buckets]),
     ):
         identities.append({"name": label, "credentials": [{
             "accessKey": values[f"SEAWEED_{prefix}_ACCESS_KEY"],

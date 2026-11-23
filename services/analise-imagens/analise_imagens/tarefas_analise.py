@@ -65,6 +65,8 @@ class WorkerAnalise:
                           int((self.relogio() - inicio) * 1000))
 
     def reconciliar_se_necessario(self, forcar=False):
+        if not self.configuracao.reconciliar_fotografias:
+            return 0
         agora = self.relogio()
         if forcar or self.ultima_reconciliacao is None or agora - self.ultima_reconciliacao >= self.configuracao.intervalo_reconciliacao:
             criadas = self.repositorio.reconciliar_tarefas()
