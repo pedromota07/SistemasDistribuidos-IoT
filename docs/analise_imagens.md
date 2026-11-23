@@ -49,7 +49,7 @@ processo. Se o worker estiver parado, a tarefa espera; nada se perde.
 | Worker | `analise_imagens/deteccao_objetos.py` | YOLOv8 CPU, pesos conferidos por SHA-256, conversão de caixas |
 | Worker | `analise_imagens/reconhecimento_texto.py` | Tesseract por processo filho, TSV com confiança, tempo limite; linhas candidatas e glifos grandes (v3) |
 | Worker | `analise_imagens/tarefas_analise.py` | Ciclo do worker, classificação de falhas, logs seguros |
-| Worker | `analise_imagens/main.py` | Laço, `--uma-vez`, `--verificar`, `--prova-real`, `--ocr-direto` |
+| Worker | `analise_imagens/main.py` | Laço, `--uma-vez`, `--verificar`, `--prova-real`, `--ocr-direto`, `--enfileirar-foto` |
 | Banco | `infra/postgres/migracoes/004_criar_analises.sql` | Tabelas, gatilhos, papel `metadata_worker` e privilégios |
 
 ## Modelo de dados
@@ -233,7 +233,8 @@ inexistente; 422 para UUID malformado. A rota apenas lê o banco.
 `CLASSES_INTERESSE`, `IDIOMAS_OCR`, `TEMPO_LIMITE_OCR_SEGUNDOS`, `LIMIAR_CONFIANCA_OCR`,
 `MAXIMO_REGIOES_OCR`, `OCR_SEM_DETECCAO` (`1`/`0`, padrão `1`), `DURACAO_RESERVA_SEGUNDOS`, `MAXIMO_TENTATIVAS_ANALISE`, `THREADS_INFERENCIA`,
 `ESPERA_BASE_RETENTATIVA_SEGUNDOS`, `ESPERA_MAXIMA_RETENTATIVA_SEGUNDOS`,
-`INTERVALO_OCIOSIDADE_SEGUNDOS`, `INTERVALO_RECONCILIACAO_SEGUNDOS`. Secret novo
+`INTERVALO_OCIOSIDADE_SEGUNDOS`, `INTERVALO_RECONCILIACAO_SEGUNDOS`,
+`RECONCILIAR_TAREFAS_ANALISE` (`1`/ `0`, padrão `1`). Secret novo
 `.secrets/metadata-worker-password` (gerado por `scripts/inicializar_ambiente_local.py`).
 
 ## Versões e reprocessamento
@@ -251,10 +252,35 @@ foto armazenada (`ON CONFLICT DO NOTHING`), e os resultados antigos ficam intact
 configurando a API com a versão anterior. Em 20/11/2026, as 6 fotos do banco `agricultura` foram
 reprocessadas na v2 (uma tentativa cada); os resultados v1 continuaram idênticos (mesmo hash).
 
-Em 22/11/2026 o padrão passou a `…-v3`, mas o worker e a API em execução **não** foram recriados:
-o banco `agricultura` continua só com tarefas v1/v2. Ao recriá-los (`up -d --build`), a reconciliação
-criará uma tarefa v3 para **cada** foto armazenada. Para reprocessar só fotos escolhidas, siga o
-procedimento do [relatório do diagnóstico do OCR](relatorio_diagnostico_ocr.md#procedimento-seguro-de-reprocessamento).
+Para trocar a versão com controle do acervo, configure `RECONCILIAR_TAREFAS_ANALISE=0` antes de
+iniciar o worker. Esse ajuste desativa a criação automática de tarefas para fotos já armazenadas.
+O worker continua consumindo as tarefas que já estejam na fila da versão ativa, inclusive novos
+uploads. Confira a fila da versão de destino antes de iniciar o serviço.
+
+Para ativar a v3 com reprocessamento por foto, acrescente `compose.ocr-v3-controlado.yml`
+por último aos arquivos Compose da instalação. Ele configura a API e o worker com a mesma
+versão, desativa a reconciliação automática e mantém o OCR condicionado à detecção de uma
+classe de interesse.
+
+```powershell
+$composeV3 = @('-f', 'docker-compose.yml', '-f', 'compose.ocr-v3-controlado.yml')
+docker compose @composeV3 --profile infra-v2 build auth-api analise-imagens
+docker compose @composeV3 --profile infra-v2 up -d --no-deps --no-build --wait auth-api analise-imagens
+```
+
+Inclua nessas chamadas o nome do projeto e os arquivos Compose que a instalação já usa.
+Na consulta de análise, a API passa a devolver resultados da v3. Os resultados das versões
+anteriores permanecem no PostgreSQL.
+
+Para solicitar análise de uma foto existente usando seu próprio UUID, execute no contêiner do
+worker configurado para a versão nova:
+
+```powershell
+docker compose --profile infra-v2 exec -T analise-imagens python -B -m analise_imagens.main --enfileirar-foto UUID_DA_FOTO
+```
+
+O comando cria uma tarefa para a versão do contêiner e preserva as tarefas e os resultados
+anteriores. Se devolver `tarefas_criadas: 0`, a foto já tem tarefa nessa versão ou não está armazenada.
 
 ## Operação
 

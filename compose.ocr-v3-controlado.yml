@@ -1,0 +1,9 @@
+services:
+  auth-api:
+    environment:
+      VERSAO_PIPELINE_ANALISE: yolov8s-coco-tesseract-v3
+  analise-imagens:
+    environment:
+      VERSAO_PIPELINE_ANALISE: yolov8s-coco-tesseract-v3
+      OCR_SEM_DETECCAO: "0"
+      RECONCILIAR_TAREFAS_ANALISE: "0"

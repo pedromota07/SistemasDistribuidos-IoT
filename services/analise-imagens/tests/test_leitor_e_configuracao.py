@@ -82,7 +82,7 @@ class TestConfiguracaoWorker(unittest.TestCase):
         for nome, valor in (("LIMIAR_CONFIANCA_YOLO", "1.5"), ("TAMANHO_INFERENCIA_YOLO", "99999"),
                             ("IDIOMAS_OCR", "por;rm -rf"), ("VERSAO_PIPELINE_ANALISE", "../x"),
                             ("CLASSES_INTERESSE", "cup,DROP TABLE"), ("MAXIMO_TENTATIVAS_ANALISE", "0"),
-                            ("OCR_SEM_DETECCAO", "sim")):
+                            ("OCR_SEM_DETECCAO", "sim"), ("RECONCILIAR_TAREFAS_ANALISE", "sim")):
             with patch.dict(os.environ, {nome: valor}), self.assertRaises(ConfiguracaoInvalida):
                 ConfiguracaoWorker.ambiente()
 
@@ -100,3 +100,10 @@ class TestConfiguracaoWorker(unittest.TestCase):
         self.assertEqual((padrao.versao_pipeline, padrao.ocr_sem_deteccao), ("yolov8s-coco-tesseract-v3", True))
         with patch.dict(os.environ, {"OCR_SEM_DETECCAO": "0"}):
             self.assertFalse(ConfiguracaoWorker.ambiente().ocr_sem_deteccao)
+
+    def test_reconciliacao_automatica_pode_ser_desligada(self):
+        with patch.dict(os.environ):
+            os.environ.pop("RECONCILIAR_TAREFAS_ANALISE", None)
+            self.assertTrue(ConfiguracaoWorker.ambiente().reconciliar_fotografias)
+        with patch.dict(os.environ, {"RECONCILIAR_TAREFAS_ANALISE": "0"}):
+            self.assertFalse(ConfiguracaoWorker.ambiente().reconciliar_fotografias)

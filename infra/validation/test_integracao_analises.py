@@ -49,7 +49,7 @@ from analise_imagens.configuracao import ConfiguracaoWorker, credencial_leitura,
 from analise_imagens.deteccao_objetos import Deteccao
 from analise_imagens.falhas import FalhaTransitoria
 from analise_imagens.leitor_fotografias import LeitorFotografias, criar_cliente_leitura
-from analise_imagens.processador_imagens import ProcessadorImagens
+from analise_imagens.processador_imagens import ProcessadorImagens, ResultadoAnalise
 from analise_imagens.reconhecimento_texto import ResultadoOcr
 from analise_imagens.repositorio_analises import RepositorioAnalises, conectar
 from analise_imagens.tarefas_analise import WorkerAnalise
@@ -242,6 +242,30 @@ class TestIntegracaoAnalises(unittest.TestCase):
         self.assertNotIn(reservada, tarefas)
         self.assertNotIn(com_erro, tarefas)
         self.assertEqual(len(tarefas), primeira)
+
+    def test_04b_enfileira_uma_foto_preservando_resultado_anterior(self):
+        alvo, outra, reservada = self.foto_direta(), self.foto_direta(), self.foto_direta("reservado")
+        anterior = self.configuracao("versao-anterior")
+        self.tarefa_direta(alvo, anterior.versao_pipeline)
+        repositorio_anterior = self.repositorio(anterior)
+        tarefa, _ = repositorio_anterior.reclamar_tarefa()
+        self.assertTrue(repositorio_anterior.concluir(tarefa, ResultadoAnalise(10, 10, []), []))
+        consulta = "SELECT resultado_id, estado_ocr FROM app.resultados_analise WHERE foto_id=%s AND versao_pipeline=%s"
+        parametros = (alvo, anterior.versao_pipeline)
+        resultado_anterior = self.consultar(consulta, parametros)
+        self.assertEqual(len(resultado_anterior), 1)
+
+        atual = self.configuracao("versao-atual", reconciliar_fotografias=False)
+        repositorio = self.repositorio(atual)
+        self.assertEqual(repositorio.reconciliar_tarefas(uuid.UUID(alvo)), 1)
+        self.assertEqual(repositorio.reconciliar_tarefas(uuid.UUID(alvo)), 0)
+        self.assertEqual(repositorio.reconciliar_tarefas(uuid.UUID(reservada)), 0)
+        self.assertEqual(repositorio.reconciliar_tarefas(uuid.uuid4()), 0)
+        tarefas = self.consultar("SELECT foto_id FROM app.tarefas_analise WHERE versao_pipeline=%s",
+                                 (atual.versao_pipeline,))
+        self.assertEqual([str(linha["foto_id"]) for linha in tarefas], [alvo])
+        self.assertNotIn(outra, [str(linha["foto_id"]) for linha in tarefas])
+        self.assertEqual(self.consultar(consulta, parametros), resultado_anterior)
 
     def test_05_dois_workers_concorrentes_nao_pegam_a_mesma_tarefa(self):
         configuracao = self.configuracao("concorrencia")

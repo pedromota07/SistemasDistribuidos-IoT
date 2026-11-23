@@ -79,6 +79,7 @@ class ConfiguracaoWorker:
     # OCR da imagem inteira também sem cup/vase/potted plant (v3). "0" volta à regra da v2.
     ocr_sem_deteccao: bool = True
     dono: str = field(default_factory=identificador_worker)
+    reconciliar_fotografias: bool = True
 
     @classmethod
     def ambiente(cls):
@@ -111,6 +112,7 @@ class ConfiguracaoWorker:
             nome_banco=os.getenv("NOME_BANCO_METADADOS", "agricultura"),
             threads_inferencia=inteiro("THREADS_INFERENCIA", 2, 1, 16),
             ocr_sem_deteccao=booleano("OCR_SEM_DETECCAO", True),
+            reconciliar_fotografias=booleano("RECONCILIAR_TAREFAS_ANALISE", True),
         )
 
 

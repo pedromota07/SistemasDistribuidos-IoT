@@ -26,17 +26,18 @@ class RepositorioAnalises:
         self.conexao = conexao          # função sem argumentos que abre uma conexão nova
         self.configuracao = configuracao
 
-    def reconciliar_tarefas(self):
-        """Backfill idempotente: fotos já armazenadas sem tarefa desta versão ganham uma tarefa.
+    def reconciliar_tarefas(self, foto_id=None):
+        """Enfileira fotos armazenadas sem tarefa desta versão, ou apenas o ID informado.
 
-        Não toca em fotos reservadas, com erro de armazenamento ou sem objeto confirmado.
+        Fotos reservadas ou com erro de armazenamento ficam fora da fila.
         """
         with self.conexao() as conexao:
             cursor = conexao.execute(
                 "INSERT INTO app.tarefas_analise(foto_id, versao_pipeline, maximo_tentativas) "
                 "SELECT f.foto_id, %s, %s FROM app.fotografias f WHERE f.estado_armazenamento='armazenado' "
+                "AND f.foto_id=COALESCE(%s::uuid, f.foto_id) "
                 "ON CONFLICT (foto_id, versao_pipeline) DO NOTHING",
-                (self.configuracao.versao_pipeline, self.configuracao.maximo_tentativas))
+                (self.configuracao.versao_pipeline, self.configuracao.maximo_tentativas, foto_id))
             return cursor.rowcount
 
     def encerrar_reservas_esgotadas(self):

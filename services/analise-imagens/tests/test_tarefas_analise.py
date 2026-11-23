@@ -1,12 +1,15 @@
 """Ciclo do worker com repositório, leitor e processador SIMULADOS (lease real é testado na integração)."""
 from dataclasses import replace
 import hashlib
+import json
 import unittest
+from unittest.mock import patch
 import uuid
 
 from analise_imagens.configuracao import ConfiguracaoWorker
 from analise_imagens.deteccao_objetos import Deteccao
 from analise_imagens.falhas import FalhaPermanente, FalhaTransitoria
+from analise_imagens.main import main
 from analise_imagens.processador_imagens import ResultadoAnalise
 from analise_imagens.reconhecimento_texto import ResultadoOcr
 from analise_imagens.repositorio_analises import espera_retentativa
@@ -122,6 +125,25 @@ class TestWorker(unittest.TestCase):
         repositorio = RepositorioFalso([tarefa(), tarefa()])
         self.assertEqual(self.worker(repositorio).executar(uma_vez=True, dormir=lambda s: None), 2)
         self.assertEqual(repositorio.reconciliacoes, 1)
+
+    def test_reconciliacao_desligada_processa_as_tarefas_ja_enfileiradas(self):
+        self.configuracao = replace(self.configuracao, reconciliar_fotografias=False)
+        repositorio = RepositorioFalso([tarefa()])
+        worker = self.worker(repositorio)
+        self.assertEqual(worker.reconciliar_se_necessario(forcar=True), 0)
+        self.assertEqual(worker.executar(uma_vez=True), 1)
+        self.assertEqual(repositorio.reconciliacoes, 0)
+
+    def test_cli_enfileira_somente_o_uuid_sem_carregar_o_detector(self):
+        foto_id = uuid.uuid4()
+        with patch("analise_imagens.main.preparar_repositorio") as preparar, \
+                patch("analise_imagens.main.preparar_processador") as inferencia, patch("builtins.print") as saida:
+            preparar.return_value.reconciliar_tarefas.return_value = 1
+            self.assertEqual(main(["--enfileirar-foto", str(foto_id)]), 0)
+        preparar.return_value.reconciliar_tarefas.assert_called_once_with(foto_id)
+        inferencia.assert_not_called()
+        retorno = json.loads(saida.call_args.args[0])
+        self.assertEqual((retorno["foto_id"], retorno["tarefas_criadas"]), (str(foto_id), 1))
 
     def test_logs_sem_chave_s3_ou_texto(self):
         resultado = ResultadoAnalise(10, 10, [Deteccao("cup", 0.9, 0, 0, 5, 5)], ResultadoOcr("texto_encontrado", "SEGREDO-OCR"),
