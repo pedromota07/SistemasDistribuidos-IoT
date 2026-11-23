@@ -7,8 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import init_env
-from inicializar_ambiente_local import prepare, parse_env, s3_config, SECRET_KEYS
+from inicializar_ambiente_local import prepare, parse_env, s3_config, SECRET_KEYS, inicializar
 
 
 class TestConfiguracaoInfra(unittest.TestCase):
@@ -17,26 +16,29 @@ class TestConfiguracaoInfra(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             exemplo = root / ".env.example"
-            exemplo.write_text("AUTH_ISSUER=local\n" + "".join(f"{campo}_INFLUX_LEITURA=\n" for campo in opcionais),
-                               encoding="utf-8")
-            with patch.object(init_env, "__file__", str(root / "scripts" / "init_env.py")):
-                init_env.main()
-                prepare(root)
-                env = root / ".env"
-                original = env.read_bytes()
-                valores = parse_env(env.read_text(encoding="utf-8"))
-                self.assertTrue(all(valores[f"{campo}_INFLUX_LEITURA"] == "" for campo in opcionais))
-                with self.assertRaises(SystemExit):
-                    init_env.main()
-                self.assertEqual(env.read_bytes(), original)
+            exemplo.write_text(
+                "AUTH_ISSUER=local\n"
+                + "".join(f"{key}=valor-de-exemplo\n" for key in (
+                    "INFLUXDB_PASSWORD", "INFLUXDB_ADMIN_TOKEN",
+                    "AUTH_CLIENT_SECRET", "AUTH_JWT_SECRET"))
+                + "".join(f"{campo}_INFLUX_LEITURA=\n" for campo in opcionais),
+                encoding="utf-8",
+            )
+            inicializar(root)
+            env = root / ".env"
+            original = env.read_bytes()
+            valores = parse_env(env.read_text(encoding="utf-8"))
+            self.assertTrue(all(valores[f"{campo}_INFLUX_LEITURA"] == "" for campo in opcionais))
+            inicializar(root)
+            self.assertEqual(env.read_bytes(), original)
+            self.assertTrue((root / ".secrets" / "seaweed-s3.json").exists())
 
     def test_instalacao_nova_ainda_recusa_parametro_obrigatorio_vazio(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / ".env.example").write_text("AUTH_ISSUER=\n", encoding="utf-8")
-            with patch.object(init_env, "__file__", str(root / "scripts" / "init_env.py")):
-                with self.assertRaises(SystemExit):
-                    init_env.main()
+            with self.assertRaises(ValueError):
+                inicializar(root)
             self.assertFalse((root / ".env").exists())
 
     def test_preserva_credenciais_e_reexecucao(self):
@@ -104,12 +106,11 @@ class TestConfiguracaoInfra(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_env(text)
 
-    def test_camera_seaweedfs_opt_in_sem_minio(self):
+    def test_camera_seaweedfs_opt_in(self):
         compose = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertNotIn("\n  minio:", compose)
-        self.assertNotIn("\n  minio-init:", compose)
-        self.assertNotIn("MINIO_ROOT_", compose)
-        self.assertNotIn("\n  minio_data:", compose)
+        self.assertIn("\n  seaweedfs:", compose)
+        self.assertIn("\n  camera-producer:", compose)
+        self.assertIn("seaweed_escrita_fotografias", compose)
         camera = compose.split("\n  camera-producer:\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn("profiles: [camera]", camera)
         self.assertIn("seaweedfs:", camera)

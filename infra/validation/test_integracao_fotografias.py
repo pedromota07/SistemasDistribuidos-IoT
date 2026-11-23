@@ -118,7 +118,7 @@ class TestIntegracaoFotografias(unittest.TestCase):
                                                         Credencial.de_arquivo(SEGREDO_LEITURA))
         cls.repositorio = FalhaUmaVez()
         cls.servico = ServicoFotografias(cls.repositorio, ArmazenamentoFotografias(cls.configuracao_s3))
-        cls.substituicao = patch("auth_service.main.obter_servico_fotografias", side_effect=lambda: cls.servico)
+        cls.substituicao = patch("auth_service.rotas_fotografias.obter_servico_fotografias", side_effect=lambda: cls.servico)
         cls.substituicao.start()
         cls.leitor = criar_cliente_s3(cls.configuracao_s3, cls.configuracao_s3.leitura)
         cls.escritor = criar_cliente_s3(cls.configuracao_s3, cls.configuracao_s3.escrita)
@@ -255,7 +255,7 @@ class TestIntegracaoFotografias(unittest.TestCase):
         configuracao = ConfiguracaoArmazenamento("http://127.0.0.1:9", BUCKET, self.prefixo,
                                                  self.configuracao_s3.escrita, self.configuracao_s3.leitura)
         servico = ServicoFotografias(RepositorioFotografias(), ArmazenamentoFotografias(configuracao))
-        with patch("auth_service.main.obter_servico_fotografias", return_value=servico):
+        with patch("auth_service.rotas_fotografias.obter_servico_fotografias", return_value=servico):
             resposta = self.enviar(gerar_imagem("JPEG"), "a.jpg", "image/jpeg", self.entrar("admin_fotos"))
         self.assertEqual(resposta.status_code, 503)
         linha = self.linha(resposta.json()["detail"]["foto_id"])

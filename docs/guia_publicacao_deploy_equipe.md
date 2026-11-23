@@ -1,59 +1,36 @@
-# Publicação do código e atualização do anfitrião da equipe
+# Publicação de código e implantação da equipe
 
-Este guia separa **entrega de código via GitHub** de **implantação de serviços e dados**. A mudança no GitHub não altera automaticamente o banco PostgreSQL, os buckets, as credenciais, os volumes ou os containers em execução.
+## Código versus ambiente
 
-## 1. Versão de código entregue
+O GitHub compartilha arquivos de fonte e testes. `git pull` não aplica migrações, não reconstrói imagens Docker, não cria buckets nem transfere contas, fotografias, volumes ou segredos.
 
-Branch para revisão: `feat/fotografias-protegidas-ocr-v3`.
+A arquitetura validada em laboratório é FastAPI, PostgreSQL, SeaweedFS, YOLO/Tesseract, Mosquitto e câmera opt-in. As mudanças são revisadas em pull requests, preservando a `main` até o merge.
 
-Mudanças incluídas na branch: separação dos modos de OCR (`-ocr-det` e `-ocr-sempre`), reconciliação opt-in, migração aditiva `006_referencias_versionadas_fotografias.sql`, código para ler o `VersionId` original e ferramentas de manutenção para um bucket SeaweedFS protegido com Object Lock.
+## Acesso compartilhado à API
 
-Esses arquivos **não significam que a implantação está pronta no computador do anfitrião**. Leia `docs/relatorio_fase1c_fotografias_protegidas.md` e o relatório de pré-implantação antes de planejar a troca.
+1. O anfitrião confirma `/health` e `/docs` na API local e informa a URL HTTPS privada da implantação à equipe. É preciso manter o computador e o serviço disponíveis enquanto a equipe usa a API.
+2. Com Tailscale, o integrante aceita o acesso concedido pelo anfitrião, conecta o cliente e abre `/docs` na URL recebida. Se a equipe usar Microsoft Dev Tunnels, o anfitrião autentica a CLI com a conta GitHub autorizada e executa `python -B scripts/compartilhar_api.py`. O integrante usa a conta GitHub autorizada pelo túnel. [Script de compartilhamento](../scripts/compartilhar_api.py).
+3. Com o Swagger aberto, use a conta da API criada nesse ambiente, chame `POST /autenticacao/entrar` e informe o JWT em **Authorize**. Se houver bloqueio antes de abrir o Swagger, confira o acesso à rede ou ao túnel. Se a API responder `401` no login, confira a conta ou as credenciais com o administrador.
 
-## 2. Como o colaborador recebe somente o código
+Use a URL recebida como base das chamadas da interface. O PostgreSQL e o SeaweedFS ficam na rede do Compose. [Contrato para a interface](contratos.md#integração-da-interface).
 
-No computador do colaborador, **com o working tree limpo**, executar na pasta do repositório:
+## Atualização segura em outro computador
 
-```powershell
-git fetch origin
-git switch --track origin/feat/fotografias-protegidas-ocr-v3
-git log -1 --oneline
-```
+Com o working tree limpo, faça `git fetch origin`, revise as branches/PRs relevantes e só então use `git pull --ff-only` na branch que foi integrada. Nunca resolva divergência descartando alterações de outro integrante.
 
-Se a branch já existir localmente, usar `git switch feat/fotografias-protegidas-ocr-v3` e `git pull --ff-only`. Não executar `git reset --hard` para forçar a atualização de um diretório com trabalho local.
+Antes de atualizar uma implantação com dados:
 
-Caso a branch seja incorporada à `main` após revisão, basta `git switch main` e `git pull --ff-only`. Até lá, `git pull` na `main` **não recebe** essas mudanças.
+1. Inventarie fotografias, versões, tarefas, usuários, contêineres e volumes no **computador anfitrião**.
+2. Confirme capacidade e número de slots do SeaweedFS para versões e retenção.
+3. Faça backup consistente de PostgreSQL e armazenamento e **restaure em um ambiente independente**.
+4. Documente as imagens/versões que poderão ser retomadas; não retorne a uma API que ignora `VersionId` depois de gravar fotos protegidas.
+5. Defina janela de manutenção, bucket protegido, política e retenção com os integrantes.
+6. Faça migração aditiva, crie/verifique o bucket, configure credenciais limitadas e recrie somente os contêineres necessários.
+7. Valide login, envio de uma fotografia sintética, VersionId, arquivo original, SHA-256 e resultado da IA.
+8. Ative a câmera pelo perfil `camera` somente quando o destino estiver pronto; verifique evento MQTT e integridade.
 
-## 3. O que git pull NÃO faz
+Nenhuma etapa acima deve rodar automaticamente por `git pull`. O código não copia retroativamente objetos de armazenamentos anteriores; confira o [guia do armazenamento](operacao_armazenamento.md).
 
-- Não substitui as imagens Docker em execução nem recria os contêineres.
-- Não executa a migração SQL 006 e não altera dados de usuários ou fotografias.
-- Não cria o novo bucket protegido nem sua política e retenção.
-- Não transporta `.env`, `.secrets`, volumes do PostgreSQL/SeaweedFS ou as fotografias.
-- Não autoriza a migração de fotografias históricas e não transforma dados do anfitrião em cópias do ambiente local.
-- Não disponibiliza o InfluxDB do professor.
+## Segurança
 
-## 4. Antes de implantar no anfitrião
-
-1. Identificar o computador e o projeto Compose com dados reais; conferir volumes, redes e versões de imagem.
-2. Verificar usuários, fotografias, tarefas, resultados, buckets e bytes por SHA-256 em modo somente leitura.
-3. Dimensionar a capacidade, incluindo slots do SeaweedFS, versões e retenção. Não repetir o valor de laboratório automaticamente.
-4. Fazer backup consistente conjunto de PostgreSQL e SeaweedFS, com segredos/configurações em destino seguro, e **testar restauração isolada**.
-5. Congelar as imagens de retorno e ensaiar rollback antes de criar reservas protegidas.
-6. Aprovar a janela de manutenção, o nome do bucket, o período de retenção, permissões S3 e os ajustes do Compose.
-7. Apenas após aprovação: configurar credenciais e bucket, aplicar a migração 006, reconstruir/recriar somente serviços necessários e validar login, upload de uma foto de teste, VersionId, download, SHA-256 e YOLO/OCR.
-8. Preservar `RECONCILIAR_TAREFAS_ANALISE=0` enquanto não for autorizado o reprocessamento geral.
-
-**Atenção:** após o primeiro upload protegido, não realizar rollback para uma API que ignore `VersionId`. A aplicação antiga pode devolver a versão mais recente incorreta.
-
-## 5. Segunda PR — câmera no SeaweedFS, sem MinIO
-
-A branch `feat/camera-seaweedfs-sem-minio` sucede `feat/fotografias-protegidas-ocr-v3`, com alterações separadas para câmera, Docker Compose, testes e documentação. O código deixa de utilizar os serviços `minio` e `minio-init`, mas **não remove os objetos/volumes MinIO antigos**. O produtor MQTT agora grava no SeaweedFS com credenciais S3 limitadas, PUT condicional e conferência SHA-256.
-
-A câmera depende de Mosquitto e SeaweedFS saudáveis. Antes de ativá-la em um anfitrião existente, inventariar o volume MinIO legado, garantir backup/recuperação e aprovar o bucket de destino e permissões. O envio direto S3 da câmera não cadastra automaticamente a fotografia no PostgreSQL, nem inicia YOLO/OCR. Consulte [retirada do MinIO](retirada_minio.md).
-
-**Ordem das PRs:** primeiro revisar/mesclar a proteção das fotografias; depois a migração da câmera. Quem executar `git pull` na `main` somente receberá as alterações depois do merge correspondente.
-
-## 6. Segurança
-
-Não versionar `.env`, `.secrets`, chaves de JWT, tokens de acesso, dumps do PostgreSQL, fotografias privadas nem artefatos em `.local`. Não executar `docker compose down -v`, `docker volume prune` ou exclusão de buckets como parte de uma atualização de código.
+Nunca subir `.env`, `.secrets`, tokens, dumps, fotografias reais ou arquivos `.local` ao Git. Não usar `down -v`, `prune`, `--remove-orphans` ou exclusão de buckets para concluir um deploy. O InfluxDB do professor ainda depende de credenciais reais somente leitura.

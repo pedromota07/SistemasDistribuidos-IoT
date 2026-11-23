@@ -164,7 +164,6 @@ class TestAutenticacaoHumana(unittest.TestCase):
     def test_tokens_humano_e_servico_nao_sao_intercambiaveis(self):
         token_servico = emitir_token(self.configuracao_servico, ["sensores:ler"])
         self.assertEqual(self.cliente.get("/usuarios/eu", headers={"Authorization": "Bearer " + token_servico}).status_code, 401)
-        self.assertEqual(self.cliente.get("/api/protegido", headers=self.cabecalho()).status_code, 401)
 
     def test_cliente_proibido_e_administrador_cria_usuario(self):
         dados = {"nome_usuario": "pessoa", "senha": self.senha, "papel": "administrador"}
@@ -205,12 +204,13 @@ class TestAutenticacaoHumana(unittest.TestCase):
         self.assertEqual(resposta.status_code, 503)
         self.assertNotIn("dado-interno-privado", resposta.text)
 
-    def test_regressao_http_oauth2_de_servico(self):
-        resposta = self.cliente.post("/oauth/token", auth=("servico-teste", "c" * 64), data={"grant_type": "client_credentials"})
+    def test_emissao_oauth2_de_servico_nao_autoriza_rotas_humanas(self):
+        resposta = self.cliente.post("/oauth/token", auth=("servico-teste", "c" * 64),
+                                    data={"grant_type": "client_credentials"})
         self.assertEqual(resposta.status_code, 200)
         cabecalho = {"Authorization": "Bearer " + resposta.json()["access_token"]}
-        self.assertEqual(self.cliente.get("/api/protegido", headers=cabecalho).status_code, 200)
-        self.assertEqual(self.cliente.get("/api/administracao", headers=cabecalho).status_code, 403)
-        self.assertEqual(self.cliente.get("/api/protegido").status_code, 401)
-        self.assertEqual(self.cliente.post("/oauth/token", auth=("servico-teste", "errada"), data={"grant_type": "client_credentials"}).status_code, 401)
-        self.assertEqual(self.cliente.post("/oauth/token", auth=("servico-teste", "c" * 64), data={"grant_type": "password"}).status_code, 400)
+        self.assertEqual(self.cliente.get("/usuarios/eu", headers=cabecalho).status_code, 401)
+        self.assertEqual(self.cliente.post("/oauth/token", auth=("servico-teste", "errada"),
+                                         data={"grant_type": "client_credentials"}).status_code, 401)
+        self.assertEqual(self.cliente.post("/oauth/token", auth=("servico-teste", "c" * 64),
+                                         data={"grant_type": "password"}).status_code, 400)

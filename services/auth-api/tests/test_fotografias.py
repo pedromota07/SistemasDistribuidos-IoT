@@ -123,7 +123,7 @@ class BaseFotografias(unittest.TestCase):
         self.armazenamento = ArmazenamentoFotografias(configuracao, self.s3_escrita, self.s3_leitura)
         self.repositorio = RepositorioFotografiasMemoria()
         self.servico = ServicoFotografias(self.repositorio, self.armazenamento)
-        self.substituicao = patch("auth_service.main.obter_servico_fotografias", return_value=self.servico)
+        self.substituicao = patch("auth_service.rotas_fotografias.obter_servico_fotografias", return_value=self.servico)
         self.substituicao.start()
         self.cliente = TestClient(app)
 

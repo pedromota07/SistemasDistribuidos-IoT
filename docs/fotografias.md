@@ -2,7 +2,7 @@
 
 Atualização: 19/11/2026. Implementado e validado localmente com SeaweedFS e
 PostgreSQL reais em ambiente isolado. Registro da execução:
-[relatório de fotografias](relatorio_fotografias.md).
+[validação do armazenamento protegido](relatorio_fase1c_fotografias_protegidas.md).
 
 **Análise (Etapa 6):** ao confirmar o armazenamento, a API registra na mesma transação uma
 tarefa de análise (YOLOv8 + Tesseract) executada depois pelo worker `analise-imagens`.
@@ -65,9 +65,12 @@ Resposta (valores **fictícios**):
   "capturada_em_utc": "2026-01-02T00:30:00.250000Z",
   "estado_armazenamento": "armazenado",
   "estado_analise": "pendente",
+  "versao_objeto": null,
   "arquivo": "/api/fotografias/6f1c2a7e-0000-4000-8000-000000000001/arquivo"
 }
 ```
+
+Em uploads protegidos, `versao_objeto` contém o `VersionId` do original guardado. Para fotografias legadas, o campo é nulo.
 
 O download responde com `Content-Type` validado, `Content-Disposition:
 attachment; filename="<foto_id>.<ext>"`, `ETag` = SHA-256, `Repr-Digest`
@@ -200,17 +203,18 @@ nome do arquivo, chave S3 ou mensagem do SDK/SQL.
 | Nome | Uso |
 | --- | --- |
 | `ENDPOINT_S3_FOTOGRAFIAS` | Gateway S3 interno (`http://seaweedfs:8333` na rede `infra-v2-net`) |
-| `BUCKET_FOTOGRAFIAS` | Bucket privado (padrão `fotos-dev`) |
+| `BUCKET_FOTOGRAFIAS` | Bucket legado privado (padrão `fotos-dev`) |
+| `BUCKET_FOTOGRAFIAS_PROTEGIDAS` e `RETENCAO_FOTOGRAFIAS_DIAS` | Bucket protegido para novos uploads e prazo explícito da retenção |
 | `PREFIXO_OBJETOS_FOTOGRAFIAS` | Prefixo das chaves (padrão `originais`) |
-| Secret `seaweed_escrita_fotografias` | Identidade `uploader` (`Write:fotos-dev`) |
-| Secret `seaweed_leitura_fotografias` | Identidade `reader` (`Read:fotos-dev`) |
+| Secret `seaweed_escrita_fotografias` | Identidade `uploader` com `Write` para o destino dos novos uploads |
+| Secret `seaweed_leitura_fotografias` | Identidade `reader` com `Read` nos buckets lidos pela API |
 
 Os dois secrets são gerados em `.secrets/` por
 `python -B scripts/inicializar_ambiente_local.py`, a partir de
 `SEAWEED_UPLOAD_*` e `SEAWEED_READ_*`; a identidade administrativa `bootstrap`
 não é montada na API.
 
-## Permissões S3 observadas (19/11/2026)
+## Permissões observadas no bucket sem proteção (19/11/2026)
 
 | Operação | Resultado |
 | --- | --- |
@@ -233,18 +237,11 @@ por PUT continuar possível.
 A API usa `If-None-Match: *` e confere o SHA-256 dos bytes antes de confirmar a
 reserva, ao reconciliá-la, na repetição idempotente de um envio concluído e ao
 baixar o original. O SHA-256 detecta mudanças posteriores no armazenamento.
-Para bloquear sobrescrita pela própria credencial de escrita, a alternativa
-é um backend S3 que imponha criação condicional no servidor e negue exclusão,
-validado com os mesmos testes antes de uma mudança de armazenamento.
-[Políticas de escrita condicional no Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html).
-
-A ação `Write` do SeaweedFS inclui exclusão. O código da API não chama
-`DeleteObject` (verificado em teste), mas a credencial `uploader` não é
-“put-only”. Ver pendências no relatório.
+A ação `Write` inclui exclusão quando o bucket está sem proteção. No bucket protegido, uma política nega exclusão, Object Lock COMPLIANCE preserva a versão durante a retenção e a API lê o `VersionId` registrado. Um PUT direto pode criar uma versão mais recente, enquanto o download pela API continua vinculado ao original. [Operação do armazenamento](operacao_armazenamento.md).
 
 ## Testes
 
 Unitários: `services/auth-api/tests/test_fotografias.py` (22) e
 `test_horario_captura.py` (12). Integração: `infra/validation/test_integracao_fotografias.py`
 (9), via `python -B scripts/validar_fotografias.py [--reinicio]`. Resultados no
-[relatório](relatorio_fotografias.md).
+[relatório da proteção](relatorio_fase1c_fotografias_protegidas.md).

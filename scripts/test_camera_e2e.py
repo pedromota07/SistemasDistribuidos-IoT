@@ -1,7 +1,7 @@
 """Prova de captura e MQTT com SeaweedFS em projeto Docker isolado.
 
 Nunca usa o Compose principal. Cada execucao cria um nome unico e preserva
-os volumes do teste ao encerrar, para auditoria. Nao usa MinIO nem apaga objetos.
+os volumes do teste ao encerrar, para auditoria. Nao apaga objetos.
 """
 import argparse
 from datetime import datetime, timezone

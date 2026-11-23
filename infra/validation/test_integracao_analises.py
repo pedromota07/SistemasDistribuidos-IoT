@@ -121,8 +121,8 @@ class TestIntegracaoAnalises(unittest.TestCase):
                                                     Credencial.de_arquivo(SEGREDO_LEITURA))
         cls.armazenamento = ArmazenamentoFotografias(configuracao_s3)
         cls.servico = ServicoFotografias(RepositorioFotografias(), cls.armazenamento)
-        cls.patches = [patch("auth_service.main.obter_servico_fotografias", side_effect=lambda: cls.servico),
-                       patch("auth_service.main.obter_repositorio_analises", side_effect=lambda: RepositorioConsultaAnalises())]
+        cls.patches = [patch("auth_service.rotas_fotografias.obter_servico_fotografias", side_effect=lambda: cls.servico),
+                       patch("auth_service.rotas_fotografias.obter_repositorio_analises", side_effect=lambda: RepositorioConsultaAnalises())]
         for substituicao in cls.patches:
             substituicao.start()
         cls.senha_worker = senha_banco()
@@ -514,7 +514,7 @@ def verificar(nome_banco, fotos):
     cliente_humano = usuarios.obter_por_login("cliente_analise")
     cabecalho = {"Authorization": "Bearer " + emitir_token_usuario(configuracao_humana, cliente_humano)}
     saida = {"banco_teste": nome_banco, "fotos": {}}
-    with patch("auth_service.main.obter_repositorio_analises", return_value=RepositorioConsultaAnalises()):
+    with patch("auth_service.rotas_fotografias.obter_repositorio_analises", return_value=RepositorioConsultaAnalises()):
         cliente = TestClient(app)
         for nome, foto_id in fotos.items():
             resposta = cliente.get(f"/api/fotografias/{foto_id}/analise", headers=cabecalho)
