@@ -46,7 +46,7 @@ class TestConsultaAnalises(unittest.TestCase):
         app.dependency_overrides[obter_repositorio] = lambda: self.usuarios
         app.dependency_overrides[configuracao_usuarios] = lambda: self.configuracao_humana
         self.repositorio = RepositorioAnalisesFalso()
-        self.substituicao = patch("auth_service.main.obter_repositorio_analises", return_value=self.repositorio)
+        self.substituicao = patch("auth_service.rotas_fotografias.obter_repositorio_analises", return_value=self.repositorio)
         self.substituicao.start()
         self.cliente = TestClient(app)
 

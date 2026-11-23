@@ -26,7 +26,7 @@ class TestConsultaSensores(unittest.TestCase):
         app.dependency_overrides[configuracao_usuarios] = lambda: self.configuracao_humana
         self.abrir = Mock(side_effect=lambda *args, **kwargs: RespostaSimulada())
         self.leitor = ClienteInfluxLeitura(configuracao_teste(), self.abrir)
-        self.substituicao = patch("auth_service.main.obter_cliente_leitura", return_value=self.leitor)
+        self.substituicao = patch("auth_service.rotas_sensores.obter_cliente_leitura", return_value=self.leitor)
         self.fabrica = self.substituicao.start()
         self.ambiente = patch.dict(os.environ, {"JANELA_CONSULTA_DIAS": "7"})
         self.ambiente.start()

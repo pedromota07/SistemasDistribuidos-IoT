@@ -1,11 +1,9 @@
-"""Gera somente configuracao local; preserva valores e arquivos preexistentes."""
+"""Ponto unico de inicializacao local. Nunca troca credenciais ou apaga dados existentes."""
 
 import json
 from pathlib import Path
 import re
 import secrets
-
-from init_env import main as init_legacy
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_KEYS = (
@@ -15,6 +13,16 @@ SECRET_KEYS = (
     "SEAWEED_UPLOAD_ACCESS_KEY", "SEAWEED_UPLOAD_SECRET_KEY",
     "SEAWEED_READ_ACCESS_KEY", "SEAWEED_READ_SECRET_KEY",
 )
+SEGREDOS_ENV = {
+    "INFLUXDB_PASSWORD": 32,
+    "INFLUXDB_ADMIN_TOKEN": 64,
+    "AUTH_CLIENT_SECRET": 32,
+    "AUTH_JWT_SECRET": 64,
+}
+INFLUX_LEITURA_OPCIONAL = {
+    "URL_INFLUX_LEITURA", "ORGANIZACAO_INFLUX_LEITURA", "BUCKET_INFLUX_LEITURA",
+    "MEDICAO_INFLUX_LEITURA", "TOKEN_INFLUX_LEITURA",
+}
 BUCKET = "fotos-dev"
 
 
@@ -26,10 +34,31 @@ def parse_env(text):
         if "=" not in line:
             raise ValueError("Configuracao malformada; nenhum valor exibido.")
         key, value = line.split("=", 1)
-        if key in values:
-            raise ValueError("Chave duplicada; configuracao preservada.")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or key in values:
+            raise ValueError("Chave invalida/duplicada; configuracao preservada.")
         values[key] = value
     return values
+
+
+def criar_env_se_ausente(root):
+    caminho = root / ".env"
+    if caminho.exists():
+        return
+    values = parse_env((root / ".env.example").read_text(encoding="utf-8"))
+    if any(not val.strip() for key, val in values.items() if key not in INFLUX_LEITURA_OPCIONAL):
+        raise ValueError("Modelo de ambiente com parametro obrigatorio vazio.")
+    for key, bytes_aleatorios in SEGREDOS_ENV.items():
+        if key not in values:
+            raise ValueError("Modelo de ambiente incompleto.")
+        values[key] = secrets.token_hex(bytes_aleatorios)
+    for key in SECRET_KEYS:
+        values[key] = secrets.token_hex(32)
+    try:
+        with caminho.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write("".join(f"{key}={value}\n" for key, value in values.items()))
+    except FileExistsError:
+        return
+    print("Ambiente local criado sem divulgar credenciais.")
 
 
 def s3_config(values):
@@ -38,7 +67,7 @@ def s3_config(values):
     buckets = [legado]
     if protegido:
         if protegido == legado or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", protegido):
-            raise ValueError("Bucket protegido inválido.")
+            raise ValueError("Bucket protegido invalido.")
         buckets.append(protegido)
     identities = []
     for label, prefix, actions in (
@@ -72,15 +101,12 @@ def prepare(root):
         "segredo-jwt-usuarios": values["SEGREDO_JWT_USUARIOS"],
         "metadata-admin-password": values["METADATA_ADMIN_PASSWORD"],
         "metadata-app-password": values["METADATA_APP_PASSWORD"],
-        # Papel limitado do worker de análise (tarefas/resultados; sem usuários).
         "metadata-worker-password": values["METADATA_WORKER_PASSWORD"],
         "seaweed-s3.json": json.dumps(s3_config(values), indent=2) + "\n",
-        # A API recebe somente as identidades uploader e reader, nunca a bootstrap (Admin).
         "seaweed-escrita-fotografias.json": credencial_s3(values, "UPLOAD"),
         "seaweed-leitura-fotografias.json": credencial_s3(values, "READ"),
     }
     target = root / ".secrets"
-    # Validar tudo antes de acrescentar qualquer arquivo/configuracao.
     for name, content in payloads.items():
         p = target / name
         if p.exists() and p.read_text(encoding="utf-8") != content:
@@ -98,14 +124,17 @@ def prepare(root):
     print("Configuracao local preparada; valores existentes preservados; segredos nao exibidos.")
 
 
+def inicializar(root):
+    criar_env_se_ausente(root)
+    prepare(root)
+
+
 def main():
-    if not (ROOT / ".env").exists():
-        init_legacy()
-    prepare(ROOT)
+    inicializar(ROOT)
 
 
 if __name__ == "__main__":
     try:
         main()
     except (ValueError, OSError):
-        raise SystemExit("Configuracao bloqueada: confira localmente formato/consistencia e permissoes; nenhum segredo exibido.") from None
+        raise SystemExit("Configuracao bloqueada: verifique localmente formato, consistencia e permissoes.") from None

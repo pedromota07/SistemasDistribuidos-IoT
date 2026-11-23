@@ -243,7 +243,7 @@ Sem commit, push, pull, merge, rebase, reset, stash ou clean. Saída de `git sta
  M tests/test_configuracao_infraestrutura.py
 ?? docker-compose.override.yml
 ?? docs/relatorio_diagnostico_ocr.md
-?? docs/relatorio_ocr_etapa_6_1.md
+(registro histórico de investigação anterior, não constitui estado atual)
 ```
 
 `docker-compose.override.yml` é um arquivo do usuário, não rastreado. Ele já existia e não foi alterado. As mudanças em `infra/validation/test_integracao_analises.py`, `requirements.txt`, `test_consulta_analises.py` e `tests/test_configuracao_infraestrutura.py` são da Etapa 6.1 e não foram tocadas nesta etapa.

@@ -181,7 +181,7 @@ class TestCaptura(unittest.TestCase):
                 self.assertEqual(novo_client.call_count, 2)
                 self.assertEqual(novo_client.call_args_list[0].kwargs["aws_access_key_id"], "u"*32)
                 self.assertEqual(novo_client.call_args_list[1].kwargs["aws_access_key_id"], "r"*32)
-                self.assertNotEqual(novo_client.call_args_list[0].kwargs["aws_access_key_id"], "sd_minio_admin")
+
 
 
 if __name__ == "__main__":
