@@ -237,7 +237,7 @@ CARACTERE = CandidataGlifos((260.8, 566.4, 641.6, 1008.0), 1, MASCARA)
 
 class TestGlifosGrandes(unittest.TestCase):
     """Pipeline v3: candidatas de glifos lidas por psm 7 (palavra) ou psm 10 + 8 (caractere). Tesseract SIMULADO
-    com as leituras observadas nas fotografias reais (docs/relatorio_diagnostico_ocr.md)."""
+    com as leituras observadas nas fotografias reais (docs/analise_imagens.md)."""
 
     def setUp(self):
         self.imagem = Image.new("RGB", (900, 1600), "white")

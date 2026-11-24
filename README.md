@@ -1,17 +1,6 @@
 # Sistemas Distribuídos IoT
-Sistema distribuído para monitoramento agrícola que combina uma API autenticada, armazenamento de fotografias e análise assíncrona de imagens. Uma API FastAPI (`auth-api`) autentica pessoas com JWT e papéis (`cliente` e `administrador`), recebe fotografias originais com horário de captura extraído do EXIF e consulta, somente para leitura, as medições dos sensores no InfluxDB do professor. Os metadados ficam no PostgreSQL e os arquivos originais no SeaweedFS (S3 privado).
-Um worker separado, `analise-imagens`, processa as fotos em segundo plano com YOLOv8 e Tesseract, usando reserva de tarefas com expiração e retentativas, de modo que o upload nunca espera a inferência.
 
-# **Diagramas:**
-## 1) Diagrama de Sequência: Upload Assíncrono e Processamento com Resiliência
-![1) Diagrama de Sequência: Upload Assíncrono e Processamento com Resiliência](images/MQTT_Sensor_geral_DS.png) 
-
-## 2) Diagrama de Estado: Ciclo de Vida da Tarefa de Análise
-![2) Diagrama de Estado: Ciclo de Vida da Tarefa de Análise](images/MQTT_m2_Sensor_Ingestion_GERAL_DE.png) 
-
-[+ Diagramas](docs/diagramas.md) 
-
-Backend de monitoramento agrícola que recebe fotografias, preserva os originais e disponibiliza os resultados de detecção e OCR por uma API autenticada. O projeto também inclui ingestão de telemetria via MQTT em laboratório e uma rota de leitura para uma fonte InfluxDB configurada.
+Backend de monitoramento agrícola que recebe fotografias originais, processa imagens em segundo plano e consulta leituras de sensores por uma API autenticada.
 
 ## Funcionalidades
 
@@ -22,7 +11,7 @@ Backend de monitoramento agrícola que recebe fotografias, preserva os originais
 
 ## Arquitetura
 
-A **FastAPI** usa o **PostgreSQL** para contas, metadados e fila de análise, e o **SeaweedFS** para os arquivos. Um worker Python lê a fila, processa as fotos com **YOLOv8s** e **Tesseract** e grava os resultados no PostgreSQL. No laboratório de telemetria, o **Mosquitto** entrega os eventos ao ingestor, que persiste as leituras no **InfluxDB** local. O ambiente é gerenciado com **Docker Compose**. [Diagrama e responsabilidades dos serviços](docs/arquitetura_alvo.md).
+A **FastAPI** usa o **PostgreSQL** para contas, metadados e fila de análise, e o **SeaweedFS** para os arquivos. Um worker Python lê a fila, processa as fotos com **YOLOv8s** e **Tesseract** e grava os resultados no PostgreSQL. No laboratório de telemetria, o **Mosquitto** entrega os eventos ao ingestor, que persiste as leituras no **InfluxDB** local. O ambiente é gerenciado com **Docker Compose**. [Arquitetura](docs/arquitetura_alvo.md) · [Diagramas do projeto](docs/diagramas.md).
 
 ## Executar localmente
 
@@ -44,6 +33,16 @@ Para testar upload e análise, prepare o bucket de desenvolvimento e inicie o wo
 - [Guia de integração da interface](docs/contratos.md) e [esquema OpenAPI local](http://127.0.0.1:8000/openapi.json).
 - [Autenticação e perfis](docs/autenticacao.md) e [acesso compartilhado](docs/guia_publicacao_deploy_equipe.md#acesso-compartilhado-à-api).
 - [Consulta de sensores](docs/consulta_sensores.md), [envio e leitura de fotografias](docs/fotografias.md) e [resultados de YOLO e OCR](docs/analise_imagens.md).
+
+## Testes
+
+Com Docker Compose, execute as suítes unitárias dos serviços em um contêiner, sem iniciar a pilha.
+
+```powershell
+docker compose --profile tools run --rm --build --no-deps infra-validation
+```
+
+Os guias de autenticação, fotografias e análise referenciam os testes de integração.
 
 ## Limites atuais
 

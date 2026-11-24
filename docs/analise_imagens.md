@@ -1,11 +1,6 @@
 # Análise de imagens: YOLOv8 e Tesseract, assíncrona e durável
 
-Atualização: 19/11/2026. Implementado e validado localmente, com inferência **real**
-de YOLOv8 e Tesseract em contêiner CPU. Registro da execução:
-[relatório da análise de imagens](relatorio_analise_imagens.md).
-
-Fora do escopo: consulta integrada por período com sensores, interface visual,
-GPU e treinamento de modelos.
+O worker lê originais no SeaweedFS, detecta objetos com YOLOv8s, extrai texto com Tesseract e persiste os resultados no PostgreSQL. A API expõe o resultado pelo UUID da foto e pela versão do pipeline.
 
 ## Visão geral
 
@@ -129,55 +124,17 @@ Erro de OCR em tentativa intermediária força nova tentativa. Na última, o res
 - Tempo limite por chamada (`TEMPO_LIMITE_OCR_SEGUNDOS`, padrão 20), saída limitada a 256 KiB e
   10 000 caracteres, uma thread por processo. Falha ou tempo excedido → `erro`, nunca texto inventado.
 
-### Fotografias de cena (pipeline v2)
+### Texto em fotografias
 
-O Tesseract é um OCR de documentos. Em fotografias reais, `--psm 3` sobre a foto inteira ou sobre
-o recorte do objeto devolveu **zero palavras brutas** (antes de qualquer filtro) para uma etiqueta
-nítida "CACTO"; recortada só na linha, a mesma etiqueta foi lida com confiança 91–93. A v2:
+O pipeline corrige a orientação EXIF e limita o lado maior do OCR de quadro inteiro a 1600 px. O Tesseract usa `--psm 3` para esse quadro. O OpenCV localiza até 24 linhas candidatas, normaliza a altura das regiões e reúne os recortes em uma chamada `--psm 11`. Uma linha precisa de pelo menos uma palavra com três caracteres alfanuméricos acima do limiar de confiança.
 
-1. aplica a orientação EXIF antes do OCR (deitada, uma placa de prova virava `ALVWOL CL ALOT`
-   gravado como `texto_encontrado`);
-2. mantém o OCR da imagem inteira (`--psm 3`), com o lado maior limitado a 1600 px (mesmo texto
-   nas amostras medidas; em 12 MP o tempo caiu de ~18 s para ~3,5 s, abaixo do limite de 20 s);
-3. localiza **linhas candidatas** com OpenCV (gradiente morfológico, fechamento horizontal,
-   contornos com proporção e densidade de texto; até 24 linhas), recorta cada uma do original com
-   altura normalizada (~48 px) e lê todas numa **única** chamada `--psm 11` sobre uma montagem;
-4. aceita uma linha só se houver ao menos uma palavra com 3+ caracteres alfanuméricos acima de
-   `LIMIAR_CONFIANCA_OCR`; símbolos e sílabas soltas de textura (`|`, `=`, `Ao`, `xd`) não passam;
-5. acrescenta ao texto da imagem inteira apenas linhas que ainda não estão nele.
+### Palavras grandes e caracteres isolados
 
-O limiar de 60 **não** foi alterado: na falha investigada não havia palavra para descartar.
-Alternativas medidas e rejeitadas: reduzir o limiar (nada a recuperar), `--psm 11`/`--psm 6` na
-foto inteira (lixo, sem a palavra), candidatas em bloco com `--psm 6` (texto falso e até 66 s),
-uma chamada `--psm 7` por linha (estourava o tempo: carga de idiomas a cada processo).
+O pipeline v3 também procura glifos de alto contraste em fundo uniforme. Ele tenta ler até quatro candidatas, usando `--psm 7` em máscaras de palavras. Para um glifo isolado, `--psm 10` e `--psm 8` precisam concordar em uma letra maiúscula ou dígito, ambos acima do maior valor entre 85 e `LIMIAR_CONFIANCA_OCR`.
 
-Limitações da v2 (as três últimas tratadas na v3, abaixo): texto muito pequeno (adesivo "EY …
-working world" com ~7 px de altura), manuscrito sobre papel pautado, palavra manuscrita grande
-("CASA"), letra isolada ("A", "P") e OCR condicionado à detecção de `cup`, `vase` ou `potted plant`.
+### Limitações
 
-### Palavras grandes e caracteres isolados (pipeline v3)
-
-Diagnóstico completo: [relatório do diagnóstico do OCR](relatorio_diagnostico_ocr.md). Causa
-medida: na palavra manuscrita "CASA" e na letra "A" de fita, o Tesseract devolvia **zero palavras**
-com `--psm 3` (foto inteira e recorte do YOLO), e o localizador de linhas da v2 rejeitava a palavra
-(densidade de bordas 0,03–0,22 < 0,25; letras soltas com `w < 1,5·h`). Recortada, a mesma palavra é
-lida com confiança 95–96 em `--psm 6/7/8/11/13`; a letra, 96–97 em `--psm 7/8/10`. A v3 acrescenta:
-
-1. `localizar_glifos`: componentes de tinta (máximo RGB → limiar adaptativo → componentes
-   conexos) com geometria de letra, contraste ≥ 60 com o fundo ao redor, fundo uniforme (desvio ≤ 25),
-   altura ≥ 16 px e sem encostar na borda; glifos vizinhos formam uma palavra. No máximo 4 candidatas.
-2. Leitura da **máscara** dos glifos (tinta preta sobre branco, sem a vizinhança): palavra com
-   `--psm 7` e a mesma regra de plausibilidade das linhas (3+ alfanuméricos ≥ limiar).
-3. Glifo isolado: só se for grande (≥ 5 % do lado maior), com fundo muito uniforme (≤ 18) e sem
-   forma de letra vizinha; aceito apenas se `--psm 10` e `--psm 8` concordarem num caractere
-   maiúsculo ou dígito, ambos com confiança ≥ 85 e ≥ `LIMIAR_CONFIANCA_OCR`. Um falso "A" (94,6) numa mancha de sol no piso
-   motivou essas regras.
-4. OCR da imagem inteira também sem detecção relevante quando `OCR_SEM_DETECCAO=1`.
-
-Custo: 1 a 4 chamadas extras curtas ao Tesseract (~0,3–0,5 s cada) e ~0,1–0,9 s de localização.
-`LIMIAR_CONFIANCA_OCR` continua 60. Limitações: "CACTO" a caneta em papel pautado (contraste 37–62,
-letras fragmentadas; o Tesseract lê no máximo `CACTI` com confiança 44) e o "P" pintado continuam
-sem leitura; texto muito pequeno segue dependendo do localizador de linhas.
+O Tesseract pode deixar de reconhecer letras pequenas, manuscritos em papel pautado e caracteres de baixo contraste. Na validação local em CPU, uma etiqueta impressa com **CACTO** foi reconhecida após localizar a linha. Os recortes de glifos recuperaram **CASA** e um **A** isolado nas amostras avaliadas. O manuscrito em papel pautado e um **P** pintado continuaram sem leitura confiável. Brilho e textura podem produzir falsos positivos. Com `OCR_SEM_DETECCAO=0`, a ausência de `cup`, `vase` ou `potted plant` impede o OCR. Essas observações são exemplos de comportamento, sem estimativa de acurácia geral.
 
 ## Rota de consulta
 
@@ -278,21 +235,13 @@ padrão 3) na criação das tarefas, tanto pelo upload quanto pela reconciliaç�
 Tarefas existentes conservam seu limite original. API e worker recebem a mesma
 variável no Compose; os checksums das migrações anteriores permanecem intactos.
 
-Na revisão para versionamento, os 13 testes de integração de análises passaram em
-um banco de prova exclusivo. O teste adicional verifica limites diferentes de 3,
-preservação de tarefas existentes e encerramento após o número configurado de
-tentativas.
-
-Em 20/11/2026 a 005 foi aplicada ao banco `agricultura` (002–004 conferidas). Até então, os
-contêineres em execução eram anteriores ao código que grava `maximo_tentativas`; com o código atual
-sem a 005, o worker cai na reconciliação (`permission denied for table tarefas_analise`) e o upload
-falharia pelo mesmo motivo. Antes de implantar uma versão nova, confira `app.migracoes`.
+Antes de atualizar a API e o worker em uma instalação existente, confira as migrações aplicadas em `app.migracoes`. Use os comandos abaixo em um ambiente de desenvolvimento preparado conforme o [guia de armazenamento](operacao_armazenamento.md).
 
 ```powershell
 python -B scripts/inicializar_ambiente_local.py                       # cria metadata-worker-password
 docker compose --profile infra-v2 up -d --wait metadata-db seaweedfs
 docker compose --profile tools build migracao-usuarios
-docker compose --profile tools run --rm --no-deps migracao-usuarios   # aplica 004/005 e define a senha do worker
+docker compose --profile tools run --rm --no-deps migracao-usuarios   # aplica as migrações e configura o acesso do worker
 docker compose --profile infra-v2 up -d --build --wait metadata-db seaweedfs auth-api analise-imagens
 docker compose --profile infra-v2 logs -f analise-imagens             # acompanhar (sem texto OCR)
 python -B scripts/validar_analises.py                                 # integração + inferência real
