@@ -41,7 +41,7 @@ LARGURA_MAXIMA_LINHA = 2400
 ESPACO_MONTAGEM = 32
 ALFANUMERICO = re.compile(r"[0-9A-Za-zÀ-ÖØ-öø-ÿ]")
 # Glifos grandes (v3). Medidas com as fotografias reais e controles negativos do relatório
-# docs/relatorio_diagnostico_ocr.md: letras reais têm contraste 62–160 e ruído de fundo 5–17;
+# Amostras de validação do OCR: letras reais têm contraste 62–160 e ruído de fundo 5–17;
 # piso/folhagem/madeira passam da geometria, mas com fundo ruidoso ou baixo contraste.
 LADO_GLIFOS = 1000
 MAXIMO_CANDIDATOS_GLIFOS = 4

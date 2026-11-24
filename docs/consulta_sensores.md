@@ -1,9 +1,6 @@
 # Consulta temporal de sensores (somente leitura)
 
-Atualização: 19/11/2026. Implementado e testado localmente com dados sintéticos.
-Registro detalhado da execução: [relatório da consulta de sensores](relatorio_consulta_sensores.md).
-**Conexão real com o InfluxDB do professor: pendente de URL, organização, bucket,
-measurement, token read-only e rota de rede.** Nenhuma requisição foi feita à VPS.
+A API consulta a origem InfluxDB configurada com credenciais de leitura. A conexão à fonte do professor depende da URL, organização, bucket, measurement, token e acesso de rede.
 
 ## Fluxo de uma requisição
 
@@ -179,33 +176,11 @@ separados:
 - **Leitor externo**: `cliente_influxdb.py` apenas **consulta** o InfluxDB do
   professor, com token read-only próprio. Não escreve, não cria nem apaga nada.
 
-## Testes executados (19/11/2026)
+## Testes
 
-Ambiente: Docker Desktop; imagens `infra-validation` e `validacao-usuarios`
-(Python 3.11.18, dependências fixadas). O Python do host (3.14) não tem FastAPI
-nem boto3, então as suítes foram executadas nos contêineres.
+Os testes unitários da API cobrem autenticação, conversão de fusos, limites do intervalo, CSV anotado e falhas da origem. `scripts/validar_autenticacao.py` exercita a rota com login real, PostgreSQL e uma fonte de teste local. Execute as integrações em ambiente isolado.
 
-| Comando | Resultado |
-| --- | --- |
-| `docker compose --profile tools run --rm --no-deps infra-validation` | Raiz 22 OK; `auth-api` 56 OK (inclui 15 + 12 de consulta); câmera 8 OK |
-| `python -B scripts/validar_autenticacao.py` | 9/9 OK em banco PostgreSQL isolado, incluindo `test_consulta_sensores_com_login_real_e_fonte_local_de_teste`; recursos preservados |
-| `docker compose config --quiet` e com perfis `infra-v2`/`tools` | OK |
-| `curl` em `http://127.0.0.1:8000/api/sensores/leituras` (contêiner recriado) | 401 sem token e com token inválido; rota presente no OpenAPI |
-
-Casos cobertos: leitura válida dos quatro campos com instantes conhecidos;
-fusos `-03:00`/`+02:00` convertidos para UTC; limites exatos de `[inicio,fim)`
-em nanossegundos; vazio, campo ausente, nulo, tabelas múltiplas, erro parcial;
-401 (ausente, inválido, expirado, token de serviço, conta inativa), 403, acesso
-de cliente e administrador; intervalos invertidos, iguais, sem fuso, maiores
-que 7 dias, parâmetros `limite`/`flux` e datas duplicadas; timeout, rede
-indisponível, 401/403/429/5xx/redirecionamento da origem, tipo/tamanho
-inesperados, sem vazamento de segredos; método e caminho únicos
-`POST /api/v2/query`, sem retentativa, sem métodos de escrita.
-
-Não executados por decisão: scripts E2E antigos (`scripts/test_*_e2e.py`), que
-criam/excluem dados ou interrompem serviços; e qualquer acesso à VPS.
-
-## Limitações e próximos passos
+## Limitações
 
 - Conexão real: **pendente de URL/organização/bucket/measurement/token/rede**.
   Esquema, unidades, tags e frequência (10 min) do professor não foram
@@ -214,5 +189,3 @@ criam/excluem dados ou interrompem serviços; e qualquer acesso à VPS.
   avaliar cursor ou agregação explícita (`aggregateWindow`) como opção separada.
 - O `limit(n)` do Flux é por tabela; o teto global é aplicado no parser, ou seja,
   a origem pode enviar até `LIMITE+1` linhas por série antes da recusa.
-- Etapa seguinte: upload autenticado de fotos para o SeaweedFS com extração
-  EXIF, conforme [contratos](contratos.md).

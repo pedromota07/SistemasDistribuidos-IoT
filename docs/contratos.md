@@ -43,6 +43,6 @@ Janela temporal `[inicio,fim)` em UTC, com fuso obrigatório e teto de leituras.
 
 O produtor `camera-producer` publica `cameras/<camera_id>/capturas` (QoS 1) com `event_id`, `camera_id`, `timestamp`, `bucket`, `object_key`, `content_type`, `sha256`, `size_bytes`, `source` e `version_id` quando disponível. Esse evento não cadastra automaticamente linhas em `app.fotografias` nem dispara a IA.
 
-## Próxima etapa, ainda não implementada
+## Escopo de consulta
 
-Consulta integrada de fotografias por período com paginação e referência temporal explícita. Não anunciar essa funcionalidade como existente até implementação e testes.
+As rotas de fotografia operam por UUID. A consulta por intervalo se aplica às leituras dos sensores.

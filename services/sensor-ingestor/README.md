@@ -44,4 +44,4 @@ O teste integrado publica eventos MQTT exclusivos, consulta o ponto armazenado, 
 
 A execução local utiliza temporariamente `INFLUXDB_ADMIN_TOKEN`, obtido de `.env` e transmitido ao container como `INFLUXDB_TOKEN`. **Não é apropriado para produção**: o serviço deve utilizar um token dedicado com permissão mínima de escrita no bucket `sensores` antes de qualquer exposição em rede. Não versionar tokens, chaves ou `.env`. O broker MQTT ainda aceita conexões anônimas somente no ambiente local.
 
-A comunicação utiliza a rede privada `sd-net`; o consumidor não publica portas no host. A API de consulta e a autenticação OAuth2/JWT serão implementadas em outras etapas.
+A comunicação utiliza a rede privada `sd-net`; o consumidor não publica portas no host. A [API autenticada de consulta de sensores](../../docs/consulta_sensores.md) é um serviço separado, com credenciais de leitura para a origem configurada.

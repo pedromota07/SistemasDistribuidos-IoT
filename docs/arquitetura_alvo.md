@@ -1,6 +1,6 @@
 # Arquitetura vigente
 
-A implementação separa API HTTP, banco de metadados, armazenamento de objetos e worker de inferência. Não há necessidade de novos microsserviços apenas para separar rotas.
+A implementação separa API HTTP, banco de metadados, armazenamento de objetos e worker de inferência. Os [diagramas produzidos pela equipe](diagramas.md) detalham os fluxos de ingestão, consulta e processamento.
 
 ```mermaid
 flowchart LR

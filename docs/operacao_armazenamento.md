@@ -4,7 +4,7 @@
 
 SeaweedFS é o **único serviço de objetos definido no Compose atual**. O produtor de câmera e a API usam suas credenciais S3 limitadas; a API ainda coordena reservas e tarefas por PostgreSQL.
 
-A definição do Compose não apaga volumes Docker que tenham sido criados antes. Se um anfitrião tiver objetos de uma implantação anterior, **não desativar nem excluir seu volume sem inventário, backup e conferência de integridade**. O código novo não copia fotografias retroativamente.
+A definição do Compose não apaga volumes Docker que tenham sido criados antes. Se um anfitrião tiver objetos de uma implantação anterior, **não desativar nem excluir seu volume sem inventário, backup e conferência de integridade**. A cópia de fotografias legadas exige inventário e migração próprios.
 
 ## Segurança das fotografias
 
@@ -37,9 +37,19 @@ Prepare o destino protegido antes de enviar fotografias. Para a avaliação do O
 1. Inspecionar somente leitura: imagens Docker, volumes existentes, buckets, chaves e quantidade de objetos; identificar o host que possui dados reais.
 2. Dimensionar espaço, limites de volumes e retenção. O laboratório local não dimensiona o host de outro integrante.
 3. Fazer backup consistente de PostgreSQL/SeaweedFS e testar restauração isolada.
-4. Autorizar explicitamente a migração SQL 006, o bucket, política, credenciais e janela de atualização.
+4. Combine a janela com a equipe. Preserve o bucket legado, aplique a migração SQL 006 e verifique o bucket novo com `manutencao-fotografias verificar`. Restrinja `uploader` à escrita no destino e `reader` à leitura dos buckets usados pela API. Configure API e worker com o mesmo modo de OCR.
 5. Validar uma nova foto sintética end-to-end; confirmar SHA-256/VersionId no banco e nos leitores.
 6. Para fotos antigas, somente após autorização: inventariar fonte, copiar com nova chave sem sobrescrita, confirmar SHA-256 e registrar manifesto privado origem/destino/VersionId. Nunca apagar a fonte antes de provar restauração.
+
+## Recuperação de reservas protegidas
+
+Quando o objeto existe e a confirmação no banco falhou, o reenvio idempotente pode retornar `503 registro_pendente`. Execute a manutenção com o UUID da reserva no projeto Compose da instalação.
+
+```powershell
+docker compose --profile tools run --rm --no-deps manutencao-fotografias reconciliar UUID_DA_FOTO
+```
+
+A manutenção valida a chave exata, metadados, bytes, SHA-256 e retenção. A busca é limitada a dez páginas de versões. A confirmação exige uma única versão compatível e enfileira a análise na mesma transação. Busca inconclusiva ou mais de uma candidata mantém a reserva em aberto. A credencial administrativa é exclusiva do contêiner de manutenção.
 
 ## Câmera
 

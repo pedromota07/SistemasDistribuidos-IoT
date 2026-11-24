@@ -1,14 +1,6 @@
 # Fotografias originais: envio, armazenamento e horário EXIF
 
-Atualização: 19/11/2026. Implementado e validado localmente com SeaweedFS e
-PostgreSQL reais em ambiente isolado. Registro da execução:
-[validação do armazenamento protegido](relatorio_fase1c_fotografias_protegidas.md).
-
-**Análise (Etapa 6):** ao confirmar o armazenamento, a API registra na mesma transação uma
-tarefa de análise (YOLOv8 + Tesseract) executada depois pelo worker `analise-imagens`.
-`estado_analise` acompanha a tarefa (`pendente`, `processando`, `concluido`, `erro`).
-Resultado em `GET /api/fotografias/{foto_id}/analise`; ver [análise de imagens](analise_imagens.md).
-Continuam fora do escopo: consulta por período integrada aos sensores, Nginx e interface visual.
+A API recebe JPEG e PNG e preserva os bytes originais no SeaweedFS. O PostgreSQL mantém o horário de captura, o hash e o estado do armazenamento. Ao confirmar o upload, a API registra a tarefa assíncrona de [análise de imagens](analise_imagens.md) na mesma transação.
 
 ## Rotas
 
@@ -171,8 +163,13 @@ sequenceDiagram
 | Objeto existente com outro conteúdo | Linha `erro`, objeto **não** sobrescrito (500) | Investigação manual |
 | UPDATE final | Objeto íntegro, linha `reservado` (503 `registro_pendente`) | Repetir com a mesma chave, ou reconciliação |
 
-Reconciliação (não apaga nada; conclui linhas cujo objeto confere):
-`docker compose --profile infra-v2 exec auth-api python -B -m auth_service.servico_fotografias`.
+Para reservas legadas, a reconciliação da API confirma o objeto no bucket original quando seus dados correspondem à reserva.
+
+```powershell
+docker compose --profile infra-v2 exec auth-api python -B -m auth_service.servico_fotografias
+```
+
+Para reservas protegidas com `registro_pendente`, use a [reconciliação por UUID](operacao_armazenamento.md#recuperação-de-reservas-protegidas).
 
 Idempotência: mesma `Idempotency-Key` + mesmos bytes → mesma foto (200); mesma
 chave + bytes diferentes → 409; envios concorrentes com a mesma chave → uma
@@ -214,34 +211,10 @@ Os dois secrets são gerados em `.secrets/` por
 `SEAWEED_UPLOAD_*` e `SEAWEED_READ_*`; a identidade administrativa `bootstrap`
 não é montada na API.
 
-## Permissões observadas no bucket sem proteção (19/11/2026)
+## Proteção e testes
 
-| Operação | Resultado |
-| --- | --- |
-| Anônimo: GET objeto, LIST, PUT | 403 |
-| `reader`: PUT, DELETE | 403 |
-| `uploader`: GET, LIST, criar bucket, ler/alterar política | 403 |
-| `uploader`: PUT condicional sobre chave existente | 412 (não sobrescreve) |
-| `uploader`: **DELETE** (sonda em chave inexistente) | **200: permitido** |
+No bucket protegido, a [migração 006](../infra/postgres/migracoes/006_referencias_versionadas_fotografias.sql) registra o bucket e o `VersionId` e impede a troca da referência confirmada. A API confirma tamanho, metadados, SHA-256 e retenção COMPLIANCE ativa após o PUT condicional. O download, a repetição idempotente e o worker usam a versão registrada. Fotografias legadas conservam `versao_objeto` nulo e são lidas no bucket original.
 
-Em ambiente descartável com SeaweedFS 4.54, a política de bucket de
-`infra/validation/politica_bucket_fotografias.py` bloqueia `DeleteObject` e
-`DeleteObjectVersion`. Em `DeleteObjects`, o status por item indica a recusa mesmo
-quando o status HTTP é 200. A aplicação ao bucket principal requer autorização.
-Uma credencial `Write` ainda consegue sobrescrever diretamente com PUT sem
-precondição. Na mesma imagem, a política experimental com `Null` sobre
-`s3:if-none-match` devolveu 403 também no primeiro PUT condicional legítimo.
-A sonda descartável retorna falha na verificação completa se a substituição
-por PUT continuar possível.
+O Object Lock atua durante a retenção da versão. A [política do bucket](../infra/validation/politica_bucket_fotografias.py) complementa essa proteção. Em exclusões S3 em lote, a recusa aparece no resultado por item, inclusive quando a resposta HTTP é 200. O [guia de armazenamento](operacao_armazenamento.md) cobre a configuração, o backup e a recuperação.
 
-A API usa `If-None-Match: *` e confere o SHA-256 dos bytes antes de confirmar a
-reserva, ao reconciliá-la, na repetição idempotente de um envio concluído e ao
-baixar o original. O SHA-256 detecta mudanças posteriores no armazenamento.
-A ação `Write` inclui exclusão quando o bucket está sem proteção. No bucket protegido, uma política nega exclusão, Object Lock COMPLIANCE preserva a versão durante a retenção e a API lê o `VersionId` registrado. Um PUT direto pode criar uma versão mais recente, enquanto o download pela API continua vinculado ao original. [Operação do armazenamento](operacao_armazenamento.md).
-
-## Testes
-
-Unitários: `services/auth-api/tests/test_fotografias.py` (22) e
-`test_horario_captura.py` (12). Integração: `infra/validation/test_integracao_fotografias.py`
-(9), via `python -B scripts/validar_fotografias.py [--reinicio]`. Resultados no
-[relatório da proteção](relatorio_fase1c_fotografias_protegidas.md).
+Os testes da API cobrem validação de imagens, horário EXIF, idempotência e verificação do original. O [validador de integração](../scripts/validar_fotografias.py) usa PostgreSQL e SeaweedFS em um ambiente de teste.
