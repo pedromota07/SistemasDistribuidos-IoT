@@ -9,7 +9,7 @@ Um worker separado, `analise-imagens`, processa as fotos em segundo plano com YO
 ## 2) Diagrama de Estado: Ciclo de Vida da Tarefa de Análise
 ![2) Diagrama de Estado: Ciclo de Vida da Tarefa de Análise](images/MQTT_m2_Sensor_Ingestion_GERAL_DE.png) 
 
-[Diagramas:](docs/diagramas.md) 
+[+ Diagramas](docs/diagramas.md) 
 
 Backend de monitoramento agrícola que recebe fotografias, preserva os originais e disponibiliza os resultados de detecção e OCR por uma API autenticada. O projeto também inclui ingestão de telemetria via MQTT em laboratório e uma rota de leitura para uma fonte InfluxDB configurada.
 
