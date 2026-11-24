@@ -63,7 +63,6 @@ export function Entrar() {
           {erro && <Aviso tom="erro" titulo={erro} />}
           <Botao type="submit" variante="primario" carregando={isSubmitting} className="mt-1">Entrar</Botao>
         </form>
-        <p className="mt-4 text-xs text-slate-500">A sessão dura até 15 minutos e não é mantida após recarregar a página.</p>
       </div>
     </div>
   );

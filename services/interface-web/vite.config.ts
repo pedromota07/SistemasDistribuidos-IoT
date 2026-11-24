@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: Object.fromEntries(rotasApi.map((rota) => [rota, { target: alvoApi, changeOrigin: false }])),
+    proxy: Object.fromEntries(rotasApi.map((rota) => [rota, { target: alvoApi, changeOrigin: true }])),
   },
   build: { sourcemap: false, chunkSizeWarningLimit: 1200 },
   test: {

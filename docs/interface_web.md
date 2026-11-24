@@ -4,7 +4,13 @@ Aplicação web para login, visão geral, sensores, fotografias e análises YOLO
 integrado, administração de contas e estado operacional. Ela usa apenas a API (`auth-api`); o
 navegador nunca acessa PostgreSQL, SeaweedFS, InfluxDB nem Docker.
 
-## Como subir
+## Acesso dos colaboradores
+
+Conecte o Tailscale, abra a URL HTTPS do site enviada pelo anfitrião e entre com sua conta da API.
+Todos usam a mesma instalação. O perfil da conta define as ações disponíveis. Para consultar o painel,
+os colaboradores só precisam do navegador e do acesso à rede privada do anfitrião.
+
+## Como subir no anfitrião
 
 ```powershell
 docker compose --profile infra-v2 up -d --build --wait auth-api interface-web
@@ -27,6 +33,32 @@ $env:ALVO_API = "http://127.0.0.1:8000"   # ou 8001, se houver override local
 npm run dev                                # http://127.0.0.1:5173
 ```
 
+Para desenvolver em outro computador com os dados da equipe, conecte o Tailscale e defina
+`ALVO_API` como a URL HTTPS privada do anfitrião, sem `/docs`, antes de iniciar o Vite.
+O proxy encaminha as chamadas de login e de dados para esse endereço com verificação TLS.
+As operações de cadastro e envio de fotos feitas assim gravam na base compartilhada.
+
+### Publicar o site na rede privada
+
+No PowerShell do anfitrião, descubra as portas de loopback da API e da interface pelo Compose.
+Os comandos abaixo mantêm os links anteriores do Swagger, do esquema e do OAuth na mesma origem.
+
+```powershell
+$portaApi = (docker compose port auth-api 8000).Split(':')[-1]
+$portaSite = (docker compose port interface-web 8080).Split(':')[-1]
+$tailscale = (Get-Command tailscale.exe -ErrorAction SilentlyContinue).Source
+if (-not $tailscale) { $tailscale = "$env:ProgramFiles\Tailscale\tailscale.exe" }
+foreach ($rota in @('/docs', '/redoc', '/openapi.json', '/oauth/token')) {
+    & $tailscale serve --bg --https=443 "--set-path=$rota" "http://127.0.0.1:$portaApi$rota"
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao configurar $rota" }
+}
+& $tailscale serve --bg --https=443 "http://127.0.0.1:$portaSite"
+& $tailscale serve status
+```
+
+Envie a URL marcada como `tailnet only`. A raiz abre o site, `/health` verifica a API e
+`/docs` abre o Swagger. O anfitrião precisa manter a máquina, o Docker e o Tailscale ligados.
+
 ## Arquitetura
 
 | Parte | Escolha |
@@ -41,7 +73,8 @@ npm run dev                                # http://127.0.0.1:5173
 
 O Nginx serve o build e encaminha `/api/`, `/autenticacao/`, `/usuarios` e `/health` para a API na
 mesma origem, então não há CORS. `/docs`, `/redoc` e `/openapi.json` devolvem 404 pela interface e
-continuam disponíveis só pela porta direta da API. O Nginx envia CSP restritiva (`script-src 'self'`,
+continuam disponíveis pela porta direta da API. No endereço privado, o Tailscale encaminha essas
+rotas diretamente para a API. O Nginx envia CSP restritiva (`script-src 'self'`,
 `connect-src 'self'`, `img-src 'self' blob: data:`), `X-Frame-Options: DENY`, `nosniff` e
 `Referrer-Policy: no-referrer`. O corpo de envio é limitado a 9 MiB, para comportar um arquivo de
 8 MiB mais o multipart.
