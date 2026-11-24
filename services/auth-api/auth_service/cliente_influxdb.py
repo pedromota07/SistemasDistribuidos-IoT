@@ -28,6 +28,15 @@ def inteiro_configurado(nome, padrao, minimo, maximo):
         raise FalhaConsulta("configuracao_invalida", 503) from None
 
 
+# Esquema do ingestor local de laboratório (services/sensor-ingestor): measurement único,
+# campo "valor" e tag "tipo" em português. Mapeado para os mesmos campos da fonte remota.
+TIPOS_LEITURA_SENSOR = {"temperatura": "temperature", "umidade": "humidity", "pressao": "pressure", "rssi": "rssi"}
+ORIGENS = ("remota", "simulada")
+ESQUEMAS = ("campo_por_variavel", "leitura_sensor")
+# A fonte simulada é o InfluxDB do Compose, acessado pela rede interna (sem TLS).
+HOSTS_SIMULADOS = ("influxdb",)
+
+
 def janela_consulta():
     return inteiro_configurado("JANELA_CONSULTA_DIAS", 7, 1, 31)
 
@@ -44,13 +53,19 @@ class ConfiguracaoLeitura:
     timeout: int = 10
     maximo_bytes: int = 2_097_152
     unidades_confirmadas: bool = False
+    origem: str = "remota"
+    esquema: str = "campo_por_variavel"
 
     def __post_init__(self):
         try:
+            if self.origem not in ORIGENS or self.esquema not in ESQUEMAS:
+                raise ValueError()
             destino = urlsplit(self.url)
-            # TLS obrigatório fora do loopback de testes. Sem URL com credencial ou caminhos arbitrários.
+            # TLS obrigatório fora do loopback de testes e da fonte simulada interna do Compose.
+            # Sem URL com credencial ou caminhos arbitrários.
+            hosts_http = ("127.0.0.1", "localhost", "::1") + (HOSTS_SIMULADOS if self.origem == "simulada" else ())
             if (destino.scheme != "https" and not (
-                destino.scheme == "http" and destino.hostname in ("127.0.0.1", "localhost", "::1")
+                destino.scheme == "http" and destino.hostname in hosts_http
             )) or not destino.hostname or destino.username or destino.password or destino.query or destino.fragment or destino.path not in ("", "/"):
                 raise ValueError()
             if destino.port is not None and not 1 <= destino.port <= 65535:
@@ -78,7 +93,9 @@ class ConfiguracaoLeitura:
         confirmacao = os.getenv("UNIDADES_INFLUX_CONFIRMADAS", "false")
         if confirmacao not in ("true", "false"):
             raise FalhaConsulta("configuracao_invalida", 503)
-        return cls(*valores,
+        origem = os.getenv("ORIGEM_INFLUX_LEITURA", "remota")
+        esquema = os.getenv("ESQUEMA_INFLUX_LEITURA", "campo_por_variavel")
+        return cls(*valores, origem=origem, esquema=esquema,
                    campos=tuple(os.getenv("CAMPOS_INFLUX_LEITURA", ",".join(CAMPOS_PERMITIDOS)).split(",")),
                    limite=inteiro_configurado("LIMITE_LEITURAS", 1000, 1, 10000),
                    timeout=inteiro_configurado("TEMPO_LIMITE_INFLUX_SEGUNDOS", 10, 1, 30),
@@ -88,12 +105,20 @@ class ConfiguracaoLeitura:
 
 def construir_consulta(configuracao, intervalo):
     campos = " or ".join(f'r._field == {json.dumps(campo)}' for campo in configuracao.campos)
+    consulta = (f'from(bucket: {json.dumps(configuracao.bucket)})\n'
+                f'  |> range(start: {instante_utc(intervalo.inicio_ns)}, stop: {instante_utc(intervalo.fim_ns)})\n'
+                f'  |> filter(fn: (r) => r._measurement == {json.dumps(configuracao.medicao)})\n')
+    if configuracao.esquema == "leitura_sensor":
+        tipos = {tipo: campo for tipo, campo in TIPOS_LEITURA_SENSOR.items() if campo in configuracao.campos}
+        filtro_tipos = " or ".join(f"r.tipo == {json.dumps(tipo)}" for tipo in tipos)
+        conversao = "".join(f"if r.tipo == {json.dumps(tipo)} then {json.dumps(campo)} else "
+                            for tipo, campo in tipos.items()) + '""'
+        consulta += ('  |> filter(fn: (r) => r._field == "valor")\n'
+                     f'  |> filter(fn: (r) => {filtro_tipos})\n'
+                     f'  |> map(fn: (r) => ({{r with _field: {conversao}}}))\n')
     # limit é por tabela Flux: o parser também aplica limite global e recusa excedentes.
-    return (f'from(bucket: {json.dumps(configuracao.bucket)})\n'
-            f'  |> range(start: {instante_utc(intervalo.inicio_ns)}, stop: {instante_utc(intervalo.fim_ns)})\n'
-            f'  |> filter(fn: (r) => r._measurement == {json.dumps(configuracao.medicao)})\n'
-            f'  |> filter(fn: (r) => {campos})\n'
-            f'  |> limit(n: {configuracao.limite + 1})')
+    return consulta + (f'  |> filter(fn: (r) => {campos})\n'
+                       f'  |> limit(n: {configuracao.limite + 1})')
 
 
 class RecusarRedirecionamento(HTTPRedirectHandler):

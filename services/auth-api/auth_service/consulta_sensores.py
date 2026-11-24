@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import re
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -79,6 +80,7 @@ class RespostaSensores(BaseModel):
     campos_ausentes: list[str]
     unidades: dict[str, str | None]
     unidades_confirmadas: bool
+    origem: Literal["remota", "simulada"] = "remota"
     identificador_requisicao: str
 
 
@@ -92,5 +94,6 @@ def montar_resposta(intervalo, leituras, configuracao, identificador):
         "unidades": {campo: UNIDADES_PREVISTAS[campo] if configuracao.unidades_confirmadas else None
                      for campo in configuracao.campos},
         "unidades_confirmadas": configuracao.unidades_confirmadas,
+        "origem": getattr(configuracao, "origem", "remota"),
         "identificador_requisicao": identificador,
     }

@@ -1,0 +1,9 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { font-size: 15px; }
+  :focus-visible { outline-color: #1d4f73; }
+  table { font-variant-numeric: tabular-nums; }
+}

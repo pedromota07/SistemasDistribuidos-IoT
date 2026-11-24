@@ -1,0 +1,1983 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Autenticação de usuários e serviços — IoT",
+  "description": "Login humano e OAuth2 de aplicação separados; ambiente local acadêmico.",
+  "version": "0.2.0"
+ },
+ "paths": {
+  "/oauth/token": {
+   "post": {
+    "summary": "Obter Token",
+    "operationId": "obter_token_oauth_token_post",
+    "requestBody": {
+     "content": {
+      "application/x-www-form-urlencoded": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_obter_token_oauth_token_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBasic": []
+     }
+    ]
+   }
+  },
+  "/autenticacao/entrar": {
+   "post": {
+    "tags": [
+     "usuarios e autenticacao"
+    ],
+    "summary": "Entrar",
+    "operationId": "entrar_autenticacao_entrar_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EntradaLogin"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/usuarios/eu": {
+   "get": {
+    "tags": [
+     "usuarios e autenticacao"
+    ],
+    "summary": "Consultar Proprio Usuario",
+    "operationId": "consultar_proprio_usuario_usuarios_eu_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UsuarioPublico"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ]
+   }
+  },
+  "/usuarios": {
+   "post": {
+    "tags": [
+     "usuarios e autenticacao"
+    ],
+    "summary": "Criar Usuario",
+    "operationId": "criar_usuario_usuarios_post",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CriacaoUsuario"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UsuarioPublico"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "tags": [
+     "usuarios e autenticacao"
+    ],
+    "summary": "Listar contas (administrador)",
+    "operationId": "listar_usuarios_usuarios_get",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "limite",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 100,
+       "minimum": 1,
+       "default": 50,
+       "title": "Limite"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 256
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "name": "papel",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "cliente",
+          "administrador"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Papel"
+      }
+     },
+     {
+      "name": "ativo",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Ativo"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PaginaUsuarios"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/usuarios/{identificador}": {
+   "patch": {
+    "tags": [
+     "usuarios e autenticacao"
+    ],
+    "summary": "Alterar Usuario",
+    "operationId": "alterar_usuario_usuarios__identificador__patch",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "identificador",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Identificador"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AlteracaoUsuario"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UsuarioPublico"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/fotografias": {
+   "post": {
+    "tags": [
+     "fotografias e analises"
+    ],
+    "summary": "Enviar fotografia original (administrador)",
+    "operationId": "enviar_fotografia_api_fotografias_post",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FotografiaPublica"
+        }
+       }
+      }
+     },
+     "200": {
+      "description": "Repetição idempotente: fotografia já registrada"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "arquivo"
+        ],
+        "properties": {
+         "arquivo": {
+          "type": "string",
+          "format": "binary",
+          "description": "Uma fotografia JPEG ou PNG original, até 8 MiB."
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "tags": [
+     "interface web"
+    ],
+    "summary": "Listar fotografias (paginação por cursor, mais recentes primeiro)",
+    "operationId": "listar_fotografias_api_fotografias_get",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "limite",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 100,
+       "minimum": 1,
+       "default": 24,
+       "title": "Limite"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 512
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "name": "ordenar",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "enviada_em",
+        "capturada_em_utc"
+       ],
+       "type": "string",
+       "default": "enviada_em",
+       "title": "Ordenar"
+      }
+     },
+     {
+      "name": "estado_armazenamento",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "reservado",
+          "armazenado",
+          "erro"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Estado Armazenamento"
+      }
+     },
+     {
+      "name": "estado_analise",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "pendente",
+          "processando",
+          "concluido",
+          "erro"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Estado Analise"
+      }
+     },
+     {
+      "name": "inicio",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 40
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Inicio"
+      }
+     },
+     {
+      "name": "fim",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 40
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Fim"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PaginaFotografias"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/fotografias/{foto_id}": {
+   "get": {
+    "tags": [
+     "fotografias e analises"
+    ],
+    "summary": "Consultar metadados de uma fotografia",
+    "operationId": "consultar_fotografia_api_fotografias__foto_id__get",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "foto_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Foto Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FotografiaPublica"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/fotografias/{foto_id}/analise": {
+   "get": {
+    "tags": [
+     "fotografias e analises"
+    ],
+    "summary": "Consultar estado e resultado da análise (YOLOv8 + Tesseract) já persistidos",
+    "operationId": "consultar_analise_api_fotografias__foto_id__analise_get",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "foto_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Foto Id"
+      }
+     },
+     {
+      "name": "versao_pipeline",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Versão exata a consultar. O padrão é a versão ativa.",
+       "title": "Versao Pipeline"
+      },
+      "description": "Versão exata a consultar. O padrão é a versão ativa."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalisePublica"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/fotografias/{foto_id}/arquivo": {
+   "get": {
+    "tags": [
+     "fotografias e analises"
+    ],
+    "summary": "Baixar os bytes originais da fotografia",
+    "operationId": "baixar_fotografia_api_fotografias__foto_id__arquivo_get",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "foto_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Foto Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "image/jpeg": {},
+       "image/png": {}
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/sensores/leituras": {
+   "get": {
+    "tags": [
+     "sensores"
+    ],
+    "summary": "Consultar medições por período, exclusivamente em leitura",
+    "operationId": "consultar_leituras_api_sensores_leituras_get",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "inicio",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Inicio"
+      }
+     },
+     {
+      "name": "fim",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Fim"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RespostaSensores"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/painel/resumo": {
+   "get": {
+    "tags": [
+     "interface web"
+    ],
+    "summary": "Indicadores agregados reais para a visão geral",
+    "operationId": "resumo_painel_api_painel_resumo_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ]
+   }
+  },
+  "/api/historico-integrado": {
+   "get": {
+    "tags": [
+     "interface web"
+    ],
+    "summary": "Sensores e fotografias de um período, com correlação temporal explícita",
+    "operationId": "historico_integrado_api_historico_integrado_get",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "inicio",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "maxLength": 40,
+       "title": "Inicio"
+      }
+     },
+     {
+      "name": "fim",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "maxLength": 40,
+       "title": "Fim"
+      }
+     },
+     {
+      "name": "tolerancia_segundos",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 3600,
+       "minimum": 0,
+       "default": 600,
+       "title": "Tolerancia Segundos"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/sistema/estado": {
+   "get": {
+    "tags": [
+     "interface web"
+    ],
+    "summary": "Estado sanitizado dos componentes (administrador)",
+    "operationId": "estado_sistema_api_sistema_estado_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ]
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "AlteracaoUsuario": {
+    "properties": {
+     "ativo": {
+      "type": "boolean",
+      "title": "Ativo"
+     },
+     "papel": {
+      "type": "string",
+      "enum": [
+       "cliente",
+       "administrador"
+      ],
+      "title": "Papel"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ativo",
+     "papel"
+    ],
+    "title": "AlteracaoUsuario"
+   },
+   "AnalisePublica": {
+    "properties": {
+     "foto_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Foto Id"
+     },
+     "estado_analise": {
+      "type": "string",
+      "enum": [
+       "pendente",
+       "processando",
+       "concluido",
+       "erro"
+      ],
+      "title": "Estado Analise"
+     },
+     "estado_armazenamento": {
+      "type": "string",
+      "enum": [
+       "reservado",
+       "armazenado",
+       "erro"
+      ],
+      "title": "Estado Armazenamento"
+     },
+     "versao_pipeline": {
+      "type": "string",
+      "title": "Versao Pipeline"
+     },
+     "tarefa": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TarefaPublica"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "resultado": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ResultadoPublico"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "versoes_disponiveis": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Versoes Disponiveis",
+      "default": []
+     }
+    },
+    "type": "object",
+    "required": [
+     "foto_id",
+     "estado_analise",
+     "estado_armazenamento",
+     "versao_pipeline",
+     "tarefa",
+     "resultado"
+    ],
+    "title": "AnalisePublica"
+   },
+   "Body_obter_token_oauth_token_post": {
+    "properties": {
+     "grant_type": {
+      "type": "string",
+      "title": "Grant Type"
+     },
+     "scope": {
+      "type": "string",
+      "title": "Scope",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "grant_type"
+    ],
+    "title": "Body_obter_token_oauth_token_post"
+   },
+   "Caixa": {
+    "properties": {
+     "x_min": {
+      "type": "number",
+      "title": "X Min"
+     },
+     "y_min": {
+      "type": "number",
+      "title": "Y Min"
+     },
+     "x_max": {
+      "type": "number",
+      "title": "X Max"
+     },
+     "y_max": {
+      "type": "number",
+      "title": "Y Max"
+     }
+    },
+    "type": "object",
+    "required": [
+     "x_min",
+     "y_min",
+     "x_max",
+     "y_max"
+    ],
+    "title": "Caixa"
+   },
+   "CriacaoUsuario": {
+    "properties": {
+     "nome_usuario": {
+      "type": "string",
+      "title": "Nome Usuario"
+     },
+     "senha": {
+      "type": "string",
+      "format": "password",
+      "title": "Senha",
+      "writeOnly": true
+     },
+     "papel": {
+      "type": "string",
+      "enum": [
+       "cliente",
+       "administrador"
+      ],
+      "title": "Papel",
+      "default": "cliente"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "nome_usuario",
+     "senha"
+    ],
+    "title": "CriacaoUsuario"
+   },
+   "DeteccaoPublica": {
+    "properties": {
+     "indice": {
+      "type": "integer",
+      "title": "Indice"
+     },
+     "classe": {
+      "type": "string",
+      "title": "Classe"
+     },
+     "confianca": {
+      "type": "number",
+      "title": "Confianca"
+     },
+     "caixa": {
+      "$ref": "#/components/schemas/Caixa"
+     },
+     "estado_ocr": {
+      "type": "string",
+      "enum": [
+       "nao_executado",
+       "texto_encontrado",
+       "sem_texto",
+       "erro"
+      ],
+      "title": "Estado Ocr"
+     },
+     "motivo_ocr": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "sem_deteccao_relevante",
+         "limite_regioes_ocr"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Motivo Ocr"
+     },
+     "texto_ocr": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Texto Ocr"
+     }
+    },
+    "type": "object",
+    "required": [
+     "indice",
+     "classe",
+     "confianca",
+     "caixa",
+     "estado_ocr",
+     "texto_ocr"
+    ],
+    "title": "DeteccaoPublica"
+   },
+   "EntradaLogin": {
+    "properties": {
+     "nome_usuario": {
+      "type": "string",
+      "title": "Nome Usuario"
+     },
+     "senha": {
+      "type": "string",
+      "format": "password",
+      "title": "Senha",
+      "writeOnly": true
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "nome_usuario",
+     "senha"
+    ],
+    "title": "EntradaLogin"
+   },
+   "FotografiaPublica": {
+    "properties": {
+     "foto_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Foto Id"
+     },
+     "usuario_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Usuario Id"
+     },
+     "mime": {
+      "type": "string",
+      "enum": [
+       "image/jpeg",
+       "image/png"
+      ],
+      "title": "Mime"
+     },
+     "tamanho_bytes": {
+      "type": "integer",
+      "title": "Tamanho Bytes"
+     },
+     "sha256": {
+      "type": "string",
+      "title": "Sha256"
+     },
+     "largura": {
+      "type": "integer",
+      "title": "Largura"
+     },
+     "altura": {
+      "type": "integer",
+      "title": "Altura"
+     },
+     "enviada_em": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Enviada Em"
+     },
+     "fonte_horario": {
+      "type": "string",
+      "enum": [
+       "exif_com_fuso",
+       "exif_sem_fuso",
+       "ausente",
+       "invalido"
+      ],
+      "title": "Fonte Horario"
+     },
+     "capturada_em_local": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capturada Em Local"
+     },
+     "offset_captura": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Offset Captura"
+     },
+     "capturada_em_utc": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capturada Em Utc"
+     },
+     "estado_armazenamento": {
+      "type": "string",
+      "enum": [
+       "reservado",
+       "armazenado",
+       "erro"
+      ],
+      "title": "Estado Armazenamento"
+     },
+     "estado_analise": {
+      "type": "string",
+      "enum": [
+       "pendente",
+       "processando",
+       "concluido",
+       "erro"
+      ],
+      "title": "Estado Analise"
+     },
+     "versao_objeto": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Versao Objeto"
+     },
+     "arquivo": {
+      "type": "string",
+      "title": "Arquivo"
+     }
+    },
+    "type": "object",
+    "required": [
+     "foto_id",
+     "usuario_id",
+     "mime",
+     "tamanho_bytes",
+     "sha256",
+     "largura",
+     "altura",
+     "enviada_em",
+     "fonte_horario",
+     "capturada_em_local",
+     "offset_captura",
+     "capturada_em_utc",
+     "estado_armazenamento",
+     "estado_analise",
+     "arquivo"
+    ],
+    "title": "FotografiaPublica"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "type": "array",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+   },
+   "ItemFotografia": {
+    "properties": {
+     "foto_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Foto Id"
+     },
+     "usuario_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Usuario Id"
+     },
+     "mime": {
+      "type": "string",
+      "enum": [
+       "image/jpeg",
+       "image/png"
+      ],
+      "title": "Mime"
+     },
+     "tamanho_bytes": {
+      "type": "integer",
+      "title": "Tamanho Bytes"
+     },
+     "largura": {
+      "type": "integer",
+      "title": "Largura"
+     },
+     "altura": {
+      "type": "integer",
+      "title": "Altura"
+     },
+     "enviada_em": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Enviada Em"
+     },
+     "fonte_horario": {
+      "type": "string",
+      "enum": [
+       "exif_com_fuso",
+       "exif_sem_fuso",
+       "ausente",
+       "invalido"
+      ],
+      "title": "Fonte Horario"
+     },
+     "capturada_em_local": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capturada Em Local"
+     },
+     "offset_captura": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Offset Captura"
+     },
+     "capturada_em_utc": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capturada Em Utc"
+     },
+     "estado_armazenamento": {
+      "type": "string",
+      "enum": [
+       "reservado",
+       "armazenado",
+       "erro"
+      ],
+      "title": "Estado Armazenamento"
+     },
+     "estado_analise": {
+      "type": "string",
+      "enum": [
+       "pendente",
+       "processando",
+       "concluido",
+       "erro"
+      ],
+      "title": "Estado Analise"
+     },
+     "quantidade_deteccoes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quantidade Deteccoes"
+     },
+     "texto_ocr_encontrado": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Texto Ocr Encontrado"
+     },
+     "versoes_disponiveis": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Versoes Disponiveis"
+     },
+     "arquivo": {
+      "type": "string",
+      "title": "Arquivo"
+     }
+    },
+    "type": "object",
+    "required": [
+     "foto_id",
+     "usuario_id",
+     "mime",
+     "tamanho_bytes",
+     "largura",
+     "altura",
+     "enviada_em",
+     "fonte_horario",
+     "capturada_em_local",
+     "offset_captura",
+     "capturada_em_utc",
+     "estado_armazenamento",
+     "estado_analise",
+     "quantidade_deteccoes",
+     "texto_ocr_encontrado",
+     "versoes_disponiveis",
+     "arquivo"
+    ],
+    "title": "ItemFotografia"
+   },
+   "LeituraSensor": {
+    "properties": {
+     "instante": {
+      "type": "string",
+      "title": "Instante"
+     },
+     "campo": {
+      "type": "string",
+      "title": "Campo"
+     },
+     "valor": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Valor"
+     },
+     "marcadores": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "type": "object",
+      "title": "Marcadores"
+     }
+    },
+    "type": "object",
+    "required": [
+     "instante",
+     "campo",
+     "valor",
+     "marcadores"
+    ],
+    "title": "LeituraSensor"
+   },
+   "PaginaFotografias": {
+    "properties": {
+     "itens": {
+      "items": {
+       "$ref": "#/components/schemas/ItemFotografia"
+      },
+      "type": "array",
+      "title": "Itens"
+     },
+     "proximo_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Proximo Cursor"
+     },
+     "limite": {
+      "type": "integer",
+      "title": "Limite"
+     },
+     "ordenacao": {
+      "type": "string",
+      "enum": [
+       "enviada_em",
+       "capturada_em_utc"
+      ],
+      "title": "Ordenacao"
+     },
+     "versao_pipeline": {
+      "type": "string",
+      "title": "Versao Pipeline"
+     }
+    },
+    "type": "object",
+    "required": [
+     "itens",
+     "proximo_cursor",
+     "limite",
+     "ordenacao",
+     "versao_pipeline"
+    ],
+    "title": "PaginaFotografias"
+   },
+   "PaginaUsuarios": {
+    "properties": {
+     "itens": {
+      "items": {
+       "$ref": "#/components/schemas/UsuarioPublico"
+      },
+      "type": "array",
+      "title": "Itens"
+     },
+     "proximo_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Proximo Cursor"
+     },
+     "limite": {
+      "type": "integer",
+      "title": "Limite"
+     }
+    },
+    "type": "object",
+    "required": [
+     "itens",
+     "proximo_cursor",
+     "limite"
+    ],
+    "title": "PaginaUsuarios"
+   },
+   "RespostaSensores": {
+    "properties": {
+     "inicio": {
+      "type": "string",
+      "title": "Inicio"
+     },
+     "fim": {
+      "type": "string",
+      "title": "Fim"
+     },
+     "leituras": {
+      "items": {
+       "$ref": "#/components/schemas/LeituraSensor"
+      },
+      "type": "array",
+      "title": "Leituras"
+     },
+     "quantidade": {
+      "type": "integer",
+      "title": "Quantidade"
+     },
+     "limite": {
+      "type": "integer",
+      "title": "Limite"
+     },
+     "campos_consultados": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Campos Consultados"
+     },
+     "campos_ausentes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Campos Ausentes"
+     },
+     "unidades": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "type": "object",
+      "title": "Unidades"
+     },
+     "unidades_confirmadas": {
+      "type": "boolean",
+      "title": "Unidades Confirmadas"
+     },
+     "origem": {
+      "type": "string",
+      "enum": [
+       "remota",
+       "simulada"
+      ],
+      "title": "Origem",
+      "default": "remota"
+     },
+     "identificador_requisicao": {
+      "type": "string",
+      "title": "Identificador Requisicao"
+     }
+    },
+    "type": "object",
+    "required": [
+     "inicio",
+     "fim",
+     "leituras",
+     "quantidade",
+     "limite",
+     "campos_consultados",
+     "campos_ausentes",
+     "unidades",
+     "unidades_confirmadas",
+     "identificador_requisicao"
+    ],
+    "title": "RespostaSensores"
+   },
+   "ResultadoPublico": {
+    "properties": {
+     "modelo": {
+      "type": "string",
+      "title": "Modelo"
+     },
+     "modelo_sha256": {
+      "type": "string",
+      "title": "Modelo Sha256"
+     },
+     "limiar_confianca": {
+      "type": "number",
+      "title": "Limiar Confianca"
+     },
+     "tamanho_inferencia": {
+      "type": "integer",
+      "title": "Tamanho Inferencia"
+     },
+     "classes_interesse": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Classes Interesse"
+     },
+     "largura": {
+      "type": "integer",
+      "title": "Largura"
+     },
+     "altura": {
+      "type": "integer",
+      "title": "Altura"
+     },
+     "estado_ocr": {
+      "type": "string",
+      "enum": [
+       "nao_executado",
+       "texto_encontrado",
+       "sem_texto",
+       "erro"
+      ],
+      "title": "Estado Ocr"
+     },
+     "motivo_ocr": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "sem_deteccao_relevante",
+         "limite_regioes_ocr"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Motivo Ocr"
+     },
+     "texto_ocr": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Texto Ocr"
+     },
+     "idiomas_ocr": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Idiomas Ocr"
+     },
+     "versao_tesseract": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Versao Tesseract"
+     },
+     "duracao_ms": {
+      "type": "integer",
+      "title": "Duracao Ms"
+     },
+     "concluido_em": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Concluido Em"
+     },
+     "deteccoes": {
+      "items": {
+       "$ref": "#/components/schemas/DeteccaoPublica"
+      },
+      "type": "array",
+      "title": "Deteccoes"
+     }
+    },
+    "type": "object",
+    "required": [
+     "modelo",
+     "modelo_sha256",
+     "limiar_confianca",
+     "tamanho_inferencia",
+     "classes_interesse",
+     "largura",
+     "altura",
+     "estado_ocr",
+     "texto_ocr",
+     "idiomas_ocr",
+     "versao_tesseract",
+     "duracao_ms",
+     "concluido_em",
+     "deteccoes"
+    ],
+    "title": "ResultadoPublico"
+   },
+   "TarefaPublica": {
+    "properties": {
+     "estado": {
+      "type": "string",
+      "enum": [
+       "pendente",
+       "processando",
+       "concluido",
+       "erro"
+      ],
+      "title": "Estado"
+     },
+     "tentativas": {
+      "type": "integer",
+      "title": "Tentativas"
+     },
+     "maximo_tentativas": {
+      "type": "integer",
+      "title": "Maximo Tentativas"
+     },
+     "criado_em": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Criado Em"
+     },
+     "iniciado_em": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Iniciado Em"
+     },
+     "concluido_em": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Concluido Em"
+     },
+     "proxima_execucao": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Proxima Execucao"
+     },
+     "erro_codigo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Erro Codigo"
+     },
+     "reserva_expirada": {
+      "type": "boolean",
+      "title": "Reserva Expirada"
+     }
+    },
+    "type": "object",
+    "required": [
+     "estado",
+     "tentativas",
+     "maximo_tentativas",
+     "criado_em",
+     "iniciado_em",
+     "concluido_em",
+     "proxima_execucao",
+     "erro_codigo",
+     "reserva_expirada"
+    ],
+    "title": "TarefaPublica"
+   },
+   "UsuarioPublico": {
+    "properties": {
+     "identificador": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Identificador"
+     },
+     "nome_usuario": {
+      "type": "string",
+      "title": "Nome Usuario"
+     },
+     "papel": {
+      "type": "string",
+      "enum": [
+       "cliente",
+       "administrador"
+      ],
+      "title": "Papel"
+     },
+     "ativo": {
+      "type": "boolean",
+      "title": "Ativo"
+     },
+     "criado_em": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Criado Em"
+     },
+     "atualizado_em": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Atualizado Em"
+     }
+    },
+    "type": "object",
+    "required": [
+     "identificador",
+     "nome_usuario",
+     "papel",
+     "ativo",
+     "criado_em",
+     "atualizado_em"
+    ],
+    "title": "UsuarioPublico"
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Location"
+     },
+     "msg": {
+      "type": "string",
+      "title": "Message"
+     },
+     "type": {
+      "type": "string",
+      "title": "Error Type"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "ctx": {
+      "type": "object",
+      "title": "Context"
+     }
+    },
+    "type": "object",
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError"
+   }
+  },
+  "securitySchemes": {
+   "HTTPBasic": {
+    "type": "http",
+    "scheme": "basic"
+   },
+   "UsuarioHumano": {
+    "type": "http",
+    "scheme": "bearer"
+   }
+  }
+ }
+}

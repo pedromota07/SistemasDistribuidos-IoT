@@ -25,6 +25,7 @@ from auth_service.tokens import (
 from auth_service.rotas_fotografias import router as router_fotografias
 from auth_service.rotas_sensores import router as router_sensores
 from auth_service.rotas_usuarios import router as router_usuarios
+from auth_service.rotas_painel import router as router_painel
 
 
 @asynccontextmanager
@@ -51,6 +52,8 @@ def recurso_registrado(caminho):
         return "consulta_sensores"
     if caminho == "/api/fotografias" or caminho.startswith("/api/fotografias/"):
         return "fotografias"
+    if caminho in ("/api/painel/resumo", "/api/historico-integrado", "/api/sistema/estado"):
+        return "interface_web"
     return None
 
 
@@ -167,3 +170,4 @@ def obter_token(
 app.include_router(router_usuarios)
 app.include_router(router_fotografias)
 app.include_router(router_sensores)
+app.include_router(router_painel)

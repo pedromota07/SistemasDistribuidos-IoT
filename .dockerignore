@@ -6,6 +6,11 @@
 camera-input/
 **/__pycache__/
 **/.venv/
+services/interface-web/node_modules/
+services/interface-web/dist/
+services/interface-web/test-results/
+services/interface-web/playwright-report/
+services/interface-web/*.tsbuildinfo
 tmp/
 data/
 volumes/

@@ -58,6 +58,24 @@ class RepositorioUsuarios:
         except psycopg.errors.UniqueViolation:
             raise UsuarioDuplicado() from None
 
+    def listar(self, limite=50, apos=None, papel=None, ativo=None):
+        """Página por (criado_em, identificador); apos = (criado_em, identificador) do último item."""
+        filtros, parametros = [], {"limite": limite + 1}
+        if papel:
+            filtros.append("papel = %(papel)s")
+            parametros["papel"] = papel
+        if ativo is not None:
+            filtros.append("ativo = %(ativo)s")
+            parametros["ativo"] = ativo
+        if apos:
+            filtros.append("(criado_em, identificador) > (%(apos_criado)s, %(apos_id)s)")
+            parametros.update(apos_criado=apos[0], apos_id=apos[1])
+        onde = (" WHERE " + " AND ".join(filtros)) if filtros else ""
+        with self.conexao() as conexao:
+            return conexao.execute(
+                "SELECT identificador, nome_usuario, papel, ativo, criado_em, atualizado_em FROM app.usuarios"
+                f"{onde} ORDER BY criado_em, identificador LIMIT %(limite)s", parametros).fetchall()
+
     def alterar_estado(self, identificador, ativo, papel):
         with self.conexao() as conexao:
             return conexao.execute(

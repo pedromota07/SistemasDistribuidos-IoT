@@ -30,6 +30,7 @@ Para testar upload e análise, prepare o bucket de desenvolvimento e inicie o wo
 
 ## API e documentação
 
+- [Interface web](docs/interface_web.md): `docker compose --profile infra-v2 up -d --build --wait interface-web` e abra http://127.0.0.1:8080.
 - [Guia de integração da interface](docs/contratos.md) e [esquema OpenAPI local](http://127.0.0.1:8000/openapi.json).
 - [Autenticação e perfis](docs/autenticacao.md) e [acesso compartilhado](docs/guia_publicacao_deploy_equipe.md#acesso-compartilhado-à-api).
 - [Consulta de sensores](docs/consulta_sensores.md), [envio e leitura de fotografias](docs/fotografias.md) e [resultados de YOLO e OCR](docs/analise_imagens.md).
@@ -48,4 +49,4 @@ Os guias de autenticação, fotografias e análise referenciam os testes de inte
 
 - O acesso ao InfluxDB do professor ainda está pendente. O laboratório usa dados simulados.
 - A câmera grava no SeaweedFS e publica no MQTT. Suas capturas só entram na fila de análise quando enviadas pelo fluxo de upload da API.
-- A interface e a listagem de fotografias por período ainda estão pendentes. O bucket protegido depende de implantação e retenção aprovadas no ambiente compartilhado.
+- A interface web mantém o token só em memória (15 min, sem renovação): recarregar a página exige novo login. O bucket protegido depende de implantação e retenção aprovadas no ambiente compartilhado.

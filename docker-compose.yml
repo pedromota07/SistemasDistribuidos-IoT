@@ -128,6 +128,9 @@ services:
       TEMPO_LIMITE_INFLUX_SEGUNDOS: ${TEMPO_LIMITE_INFLUX_SEGUNDOS:-10}
       LIMITE_RESPOSTA_INFLUX_BYTES: ${LIMITE_RESPOSTA_INFLUX_BYTES:-2097152}
       UNIDADES_INFLUX_CONFIRMADAS: ${UNIDADES_INFLUX_CONFIRMADAS:-false}
+      # remota (InfluxDB do professor, HTTPS) ou simulada (InfluxDB local do Compose, esquema leitura_sensor).
+      ORIGEM_INFLUX_LEITURA: ${ORIGEM_INFLUX_LEITURA:-remota}
+      ESQUEMA_INFLUX_LEITURA: ${ESQUEMA_INFLUX_LEITURA:-campo_por_variavel}
       # Fotografias: gateway S3 interno do SeaweedFS (rede infra-v2-net), sem porta publicada pela API.
       ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
       BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
@@ -157,6 +160,32 @@ services:
     networks:
       - sd-net
       - infra-v2-net
+
+  interface-web:
+    profiles: [infra-v2]
+    build:
+      context: ./services/interface-web
+    # Mesma origem para a interface e a API: o Nginx serve o build estático e encaminha as rotas da API.
+    ports:
+      - "127.0.0.1:${PORTA_INTERFACE_WEB:-8080}:8080"
+    depends_on:
+      auth-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/saude-interface"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 128m
+    restart: unless-stopped
+    networks:
+      - sd-net
 
   influxdb:
     image: influxdb:2.7.12

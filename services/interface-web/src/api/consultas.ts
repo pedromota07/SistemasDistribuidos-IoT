@@ -1,0 +1,135 @@
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ErroApi, requisitarJson } from "./cliente";
+import type {
+  AlteracaoUsuario, Analise, CriacaoUsuario, EstadoAnalise, EstadoArmazenamento, EstadoSistema, Fotografia,
+  HistoricoIntegrado, PaginaFotografias, PaginaUsuarios, RespostaSensores, ResumoPainel, Usuario,
+} from "./tipos";
+
+const ESTADOS_TERMINAIS: EstadoAnalise[] = ["concluido", "erro"];
+export const INTERVALO_ACOMPANHAMENTO_MS = 4000;
+export const LIMITE_ACOMPANHAMENTO_MS = 10 * 60 * 1000;
+
+export function usePerfil(habilitado: boolean) {
+  return useQuery({
+    queryKey: ["perfil"],
+    queryFn: () => requisitarJson<Usuario>("/usuarios/eu"),
+    enabled: habilitado,
+    staleTime: 60_000,
+  });
+}
+
+export function useResumoPainel() {
+  return useQuery({
+    queryKey: ["painel", "resumo"],
+    queryFn: () => requisitarJson<ResumoPainel>("/api/painel/resumo"),
+    refetchInterval: 30_000,
+  });
+}
+
+export interface FiltrosFotografias {
+  ordenar: "enviada_em" | "capturada_em_utc";
+  estado_analise?: EstadoAnalise | "";
+  estado_armazenamento?: EstadoArmazenamento | "";
+  inicio?: string;
+  fim?: string;
+}
+
+export function useFotografias(filtros: FiltrosFotografias, limite = 24) {
+  return useInfiniteQuery({
+    queryKey: ["fotografias", filtros, limite],
+    queryFn: ({ pageParam }) =>
+      requisitarJson<PaginaFotografias>("/api/fotografias", {
+        parametros: { ...filtros, limite, cursor: pageParam ?? undefined },
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (ultima) => ultima.proximo_cursor,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useFotografia(fotoId: string) {
+  return useQuery({
+    queryKey: ["fotografia", fotoId],
+    queryFn: () => requisitarJson<Fotografia>(`/api/fotografias/${fotoId}`),
+  });
+}
+
+// Acompanha a análise por polling limitado até estado terminal (ou até o limite de tempo).
+export function useAnalise(fotoId: string, versao: string | null, inicioAcompanhamento: number) {
+  return useQuery({
+    queryKey: ["analise", fotoId, versao],
+    queryFn: () =>
+      requisitarJson<Analise>(`/api/fotografias/${fotoId}/analise`, {
+        parametros: { versao_pipeline: versao ?? undefined },
+      }),
+    refetchInterval: (consulta) => {
+      const dados = consulta.state.data;
+      if (!dados || consulta.state.error) return false;
+      if (dados.estado_armazenamento === "erro") return false;
+      if (ESTADOS_TERMINAIS.includes(dados.estado_analise)) return false;
+      // Sem tarefa desta versão não há o que acompanhar: nenhuma inferência é disparada pela consulta.
+      if (dados.tarefa === null && dados.estado_armazenamento === "armazenado") return false;
+      if (Date.now() - inicioAcompanhamento > LIMITE_ACOMPANHAMENTO_MS) return false;
+      return INTERVALO_ACOMPANHAMENTO_MS;
+    },
+  });
+}
+
+export function useLeiturasSensores(inicio: string | null, fim: string | null, atualizarMs: number | false) {
+  return useQuery({
+    queryKey: ["sensores", inicio, fim],
+    queryFn: () => requisitarJson<RespostaSensores>("/api/sensores/leituras", { parametros: { inicio, fim } }),
+    enabled: Boolean(inicio && fim),
+    refetchInterval: atualizarMs,
+    retry: (tentativas, erro) => !(erro instanceof ErroApi && [401, 403, 422, 503].includes(erro.estado)) && tentativas < 1,
+  });
+}
+
+export function useHistoricoIntegrado(inicio: string | null, fim: string | null, tolerancia: number) {
+  return useQuery({
+    queryKey: ["historico", inicio, fim, tolerancia],
+    queryFn: () =>
+      requisitarJson<HistoricoIntegrado>("/api/historico-integrado", {
+        parametros: { inicio, fim, tolerancia_segundos: tolerancia },
+      }),
+    enabled: Boolean(inicio && fim),
+    retry: false,
+  });
+}
+
+export function useUsuarios(filtros: { papel?: string; ativo?: string }) {
+  return useInfiniteQuery({
+    queryKey: ["usuarios", filtros],
+    queryFn: ({ pageParam }) =>
+      requisitarJson<PaginaUsuarios>("/usuarios", {
+        parametros: { limite: 50, cursor: pageParam ?? undefined, papel: filtros.papel, ativo: filtros.ativo },
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (ultima) => ultima.proximo_cursor,
+  });
+}
+
+export function useCriarUsuario() {
+  const cliente = useQueryClient();
+  return useMutation({
+    mutationFn: (dados: CriacaoUsuario) => requisitarJson<Usuario>("/usuarios", { method: "POST", corpo: dados }),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ["usuarios"] }),
+  });
+}
+
+export function useAlterarUsuario() {
+  const cliente = useQueryClient();
+  return useMutation({
+    mutationFn: ({ identificador, dados }: { identificador: string; dados: AlteracaoUsuario }) =>
+      requisitarJson<Usuario>(`/usuarios/${identificador}`, { method: "PATCH", corpo: dados }),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ["usuarios"] }),
+  });
+}
+
+export function useEstadoSistema() {
+  return useQuery({
+    queryKey: ["sistema", "estado"],
+    queryFn: () => requisitarJson<EstadoSistema>("/api/sistema/estado"),
+    refetchInterval: 30_000,
+  });
+}

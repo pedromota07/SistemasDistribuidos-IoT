@@ -159,6 +159,8 @@ Definidas em `.env` (privado) e repassadas pelo `docker-compose.yml` ao
 | `JANELA_CONSULTA_DIAS`, `LIMITE_LEITURAS` | Limites da consulta |
 | `TEMPO_LIMITE_INFLUX_SEGUNDOS`, `LIMITE_RESPOSTA_INFLUX_BYTES` | Limites de rede |
 | `UNIDADES_INFLUX_CONFIRMADAS` | `true` só após confirmar unidades |
+| `ORIGEM_INFLUX_LEITURA` | `remota` (padrão, HTTPS) ou `simulada` (InfluxDB local do Compose; HTTP só para o host `influxdb`). Devolvido no campo `origem` da resposta |
+| `ESQUEMA_INFLUX_LEITURA` | `campo_por_variavel` (padrão) ou `leitura_sensor` (esquema do ingestor local: campo `valor`, tag `tipo` convertida para `temperature`/`humidity`/`pressure`/`rssi`) |
 
 Depois de preencher o `.env`, recriar somente a API:
 `docker compose --profile infra-v2 up -d --build --no-deps auth-api`.
