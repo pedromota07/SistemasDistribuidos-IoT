@@ -4,14 +4,15 @@ import json
 import logging
 import math
 import os
-import re
+import random
 import signal
 import threading
+import time
 import uuid
 
 import paho.mqtt.client as mqtt
 
-from app.sensor import SensorConfig, SensorSimulado, construir_evento
+from app.sensor import CENARIOS, SensorConfig, SensorSimulado, simular_ciclo
 
 
 LOG = logging.getLogger("sensor-simulator")
@@ -19,34 +20,42 @@ LOG = logging.getLogger("sensor-simulator")
 
 def configuracao():
     sensor_id = os.getenv("SENSOR_ID", "sensor-01")
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", sensor_id):
-        raise ValueError("SENSOR_ID deve conter somente letras, numeros, '_' ou '-'.")
     intervalo = float(os.getenv("SENSOR_INTERVAL_SECONDS", "5"))
     porta = int(os.getenv("MQTT_PORT", "1883"))
-    base = float(os.getenv("SENSOR_BASE_VALUE", "23.4"))
-    amplitude = float(os.getenv("SENSOR_AMPLITUDE", "1.5"))
-    ruido = float(os.getenv("SENSOR_NOISE", "0.05"))
-    if not (math.isfinite(intervalo) and intervalo > 0):
-        raise ValueError("SENSOR_INTERVAL_SECONDS deve ser positivo e finito.")
+    periodo = float(os.getenv("SENSOR_CYCLE_SECONDS", "86400"))
+    if not (math.isfinite(intervalo) and intervalo >= 0.001):
+        raise ValueError("SENSOR_INTERVAL_SECONDS deve ser finito e de pelo menos 1 ms.")
+    if not (math.isfinite(periodo) and periodo >= 4 * intervalo):
+        raise ValueError("SENSOR_CYCLE_SECONDS deve ser finito e ter pelo menos quatro amostras por ciclo.")
     if not (1 <= porta <= 65535):
         raise ValueError("MQTT_PORT deve estar entre 1 e 65535.")
-    if not all(math.isfinite(v) for v in (base, amplitude, ruido)) or min(amplitude, ruido) < 0:
-        raise ValueError("Valor base, amplitude e ruido precisam ser finitos e nao negativos onde aplicavel.")
-    tipo = os.getenv("SENSOR_TYPE", "temperatura").strip()
-    unidade = os.getenv("SENSOR_UNIT", "C").strip()
-    if not tipo or not unidade:
-        raise ValueError("SENSOR_TYPE e SENSOR_UNIT sao obrigatorios.")
-    sensor = SensorConfig(sensor_id, tipo, unidade, base, amplitude, ruido)
-    return sensor, intervalo, os.getenv("MQTT_HOST", "mosquitto"), porta
+    cenario = os.getenv("SENSOR_SCENARIO", "temperado")
+    if cenario not in CENARIOS:
+        raise ValueError("SENSOR_SCENARIO deve ser temperado, quente-umido ou seco.")
+    temperatura, umidade, pressao = CENARIOS[cenario]
+    parametros = ("SENSOR_BASE_VALUE", "SENSOR_AMPLITUDE", "SENSOR_NOISE")
+    temperatura = tuple(float(os.getenv(nome) or padrao) for nome, padrao in zip(parametros, temperatura))
+    tipo_legado = os.getenv("SENSOR_TYPE", "").strip()
+    unidade = (os.getenv("SENSOR_UNIT") or "C").strip() if tipo_legado else "C"
+    configs = [SensorConfig(sensor_id, tipo_legado or "temperatura", unidade, *temperatura)]
+    if not tipo_legado:
+        configs.extend((SensorConfig(sensor_id, "umidade", "%", *umidade),
+                        SensorConfig(sensor_id, "pressao", "Pa", *pressao)))
+    semente = os.getenv("SENSOR_SEED", "0")
+    sensores = [SensorSimulado(config, rng=random.Random(f"{semente}:{sensor_id}:{config.tipo}"),
+                              periodo=periodo * (2 if config.tipo == "pressao" else 1),
+                              fase=math.pi if config.tipo == "umidade" else 0)
+                for config in configs]
+    return sensores, intervalo, os.getenv("MQTT_HOST", "mosquitto"), porta
 
 
 def executar():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    config, intervalo, host, porta = configuracao()
-    sensor = SensorSimulado(config)
+    sensores, intervalo, host, porta = configuracao()
+    sensor_id = sensores[0].config.sensor_id
     ligado = threading.Event()
     parar = threading.Event()
-    topico = f"sensores/{config.sensor_id}/leituras"
+    topico = f"sensores/{sensor_id}/leituras"
 
     def ao_conectar(client, userdata, flags, reason_code, properties):
         if reason_code.is_failure:
@@ -73,7 +82,7 @@ def executar():
 
     cliente = mqtt.Client(
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-        client_id=f"sim-{config.sensor_id}-{uuid.uuid4().hex[:10]}",
+        client_id=f"sim-{sensor_id}-{uuid.uuid4().hex[:10]}",
         protocol=mqtt.MQTTv311,
     )
     cliente.on_connect = ao_conectar
@@ -82,31 +91,38 @@ def executar():
     cliente.reconnect_delay_set(min_delay=1, max_delay=30)
     cliente.connect_async(host, porta, keepalive=30)
     cliente.loop_start()
-    LOG.info("Simulando %s (%s) a cada %s s; publicando em %s", config.tipo, config.unidade, intervalo, topico)
-    try:
+    LOG.info("Simulando %s a cada %s s; publicando em %s",
+             ", ".join(s.config.tipo for s in sensores), intervalo, topico)
+
+    def publicar(evento):
+        mensagem = json.dumps(evento, ensure_ascii=False, separators=(",", ":"))
         while not parar.is_set():
             if not ligado.wait(timeout=1):
                 continue
-            evento = construir_evento(config, sensor.ler_sensor())
-            mensagem = json.dumps(evento, ensure_ascii=False, separators=(",", ":"))
-            enviado = False
-            while not enviado and not parar.is_set():
-                if not ligado.wait(timeout=1):
-                    continue
-                try:
-                    info = cliente.publish(topico, mensagem, qos=1, retain=False)
-                    if info.rc != mqtt.MQTT_ERR_SUCCESS:
-                        LOG.warning("Publicacao MQTT nao aceita: %s", info.rc)
-                    else:
-                        info.wait_for_publish(timeout=8)
-                        enviado = info.is_published()
-                except (RuntimeError, ValueError, OSError) as exc:
-                    LOG.warning("Falha temporaria ao confirmar envio: %s", exc)
-                if not enviado:
-                    parar.wait(1)
-            if enviado:
-                LOG.info("Publicado evento=%s valor=%.2f timestamp=%s", evento["event_id"], evento["valor"], evento["timestamp"])
-                parar.wait(intervalo)
+            try:
+                info = cliente.publish(topico, mensagem, qos=1, retain=False)
+                if info.rc != mqtt.MQTT_ERR_SUCCESS:
+                    LOG.warning("Publicacao MQTT nao aceita: %s", info.rc)
+                else:
+                    info.wait_for_publish(timeout=8)
+                    if info.is_published():
+                        LOG.info("Publicado tipo=%s evento=%s valor=%.2f timestamp=%s",
+                                 evento["tipo"], evento["event_id"], evento["valor"], evento["timestamp"])
+                        return
+            except (RuntimeError, ValueError, OSError) as exc:
+                LOG.warning("Falha temporaria ao confirmar envio: %s", exc)
+            parar.wait(1)
+
+    try:
+        ciclo = 0
+        while not parar.is_set():
+            if not ligado.wait(timeout=1):
+                continue
+            inicio = time.monotonic()
+            for evento in simular_ciclo(sensores, ciclo * intervalo):
+                publicar(evento)
+            ciclo += 1
+            parar.wait(max(0, intervalo - (time.monotonic() - inicio)))
     finally:
         parar.set()
         cliente.disconnect()

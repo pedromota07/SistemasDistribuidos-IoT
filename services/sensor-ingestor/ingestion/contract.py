@@ -22,6 +22,7 @@ class Leitura:
     tipo: str
     valor: float
     unidade: str
+    origem: str | None = None
 
 
 def _sem_chaves_duplicadas(pares):
@@ -43,8 +44,10 @@ def validar_evento(topico: str, payload: bytes) -> Leitura:
         dados = json.loads(payload.decode("utf-8"), object_pairs_hook=_sem_chaves_duplicadas)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("JSON invalido.") from exc
-    if not isinstance(dados, dict) or dados.keys() != CAMPOS:
+    if not isinstance(dados, dict) or dados.keys() not in (CAMPOS, CAMPOS | {"origem"}):
         raise ValueError("Campos da leitura diferentes do contrato.")
+    if "origem" in dados and dados["origem"] != "simulada":
+        raise ValueError("Origem da leitura invalida.")
     ident = dados["sensor_id"]
     if not isinstance(ident, str) or not IDENTIFICADOR.fullmatch(ident) or ident != match.group(1):
         raise ValueError("Identificador do sensor nao corresponde ao topico.")
@@ -70,7 +73,7 @@ def validar_evento(topico: str, payload: bytes) -> Leitura:
         texto = dados[chave]
         if not isinstance(texto, str) or not TEXTO_CURTO.fullmatch(texto):
             raise ValueError(f"{chave} invalido.")
-    return Leitura(event_id, ident, instante, dados["tipo"], float(valor), dados["unidade"])
+    return Leitura(event_id, ident, instante, dados["tipo"], float(valor), dados["unidade"], dados.get("origem"))
 
 
 def gerar_line_protocol(leitura: Leitura) -> str:
@@ -78,5 +81,7 @@ def gerar_line_protocol(leitura: Leitura) -> str:
     instante = leitura.instante.astimezone(timezone.utc)
     nanosegundos = int(instante.timestamp()) * 1_000_000_000 + instante.microsecond * 1000
     tags = f"sensor_id={leitura.sensor_id},tipo={leitura.tipo},unidade={leitura.unidade}"
+    if leitura.origem == "simulada":
+        tags += ",origem=simulada"
     return (f'leitura_sensor,{tags} valor={leitura.valor},event_id="{leitura.event_id}" '
             f"{nanosegundos}")

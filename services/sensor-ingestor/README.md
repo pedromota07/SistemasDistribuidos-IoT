@@ -18,11 +18,11 @@ O InfluxDB utiliza a medição `leitura_sensor`:
 
 | Elemento | Conteúdo |
 | --- | --- |
-| tags | `sensor_id`, `tipo`, `unidade` |
+| tags | `sensor_id`, `tipo`, `unidade` e `origem=simulada` quando presente no evento |
 | fields | `valor` (float), `event_id` (UUID como texto) |
 | timestamp | UTC do próprio evento, com precisão de nanossegundos na API |
 
-O UUID permanece como *field* para evitar a criação de uma série distinta por leitura. Como o InfluxDB identifica pontos pelo conjunto medição + tags + timestamp, republicar o mesmo evento preserva um único ponto. **Isso não é uma garantia geral de exatamente uma vez:** eventos diferentes do mesmo sensor com timestamps iguais podem se sobrescrever. Uma fila durável, deduplicação em outro repositório e retenção de dados serão discutidas conforme a necessidade do trabalho.
+O contrato original também é aceito sem a propriedade `origem`. O UUID permanece como *field* para evitar uma série distinta por leitura. Como o InfluxDB identifica pontos pelo conjunto medição + tags + timestamp, republicar o mesmo evento preserva um único ponto. Dois eventos com as mesmas tags e timestamps podem se sobrescrever. Tipos distintos na mesma estação e no mesmo instante são pontos distintos.
 
 A fila local possui limite de 256 mensagens. Se esse limite for atingido, o processo é encerrado, sem confirmar as mensagens pendentes; o Docker reinicia o serviço e o broker pode reenviar eventos da sessão persistente. A fila local não é durável entre reinícios do container. A sessão MQTT também depende da persistência do broker e não constitui solução universal para indisponibilidades muito longas.
 

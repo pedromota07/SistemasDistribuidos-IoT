@@ -12,7 +12,12 @@ Todos os endpoints de negócio usam JWT **humano**, emitido por `POST /autentica
 | `GET /api/fotografias/{foto_id}` | Cliente/administrador | Metadados e estados |
 | `GET /api/fotografias/{foto_id}/arquivo` | Cliente/administrador | Bytes originais e hash |
 | `GET /api/fotografias/{foto_id}/analise` | Cliente/administrador | Versão, detecções, OCR e estados persistidos |
-| `GET /api/sensores/leituras` | Cliente/administrador | `inicio`/`fim` com fuso, leitura somente de origem configurada |
+| `GET /api/sensores/leituras` | Cliente/administrador | `inicio`/`fim` com fuso, leitura somente de origem configurada; campo `origem` (`remota` ou `simulada`) |
+| `GET /usuarios` | Administrador | Contas paginadas por cursor (`limite`, `cursor`, `papel`, `ativo`), sem hash |
+| `GET /api/fotografias` | Cliente/administrador | Galeria paginada por cursor; filtros de estado e período; estado da análise na versão ativa; sem chave S3 |
+| `GET /api/painel/resumo` | Cliente/administrador | Contagens reais por estado, fonte de horário e últimas tarefas |
+| `GET /api/historico-integrado` | Cliente/administrador | Sensores + fotos do período e correlação explícita por horário EXIF com fuso |
+| `GET /api/sistema/estado` | Administrador | Estado sanitizado dos componentes; worker sempre `desconhecido` (sem sinal de vida) |
 
 A fonte real do InfluxDB do professor ainda não está disponível. Sem configuração válida, o endpoint de sensores informa indisponibilidade; não inventa medições.
 
@@ -23,7 +28,8 @@ Use a URL base do ambiente autorizado. No ambiente local, ela é `http://127.0.0
 1. Envie `{"nome_usuario":"…","senha":"…"}` como JSON em `POST /autenticacao/entrar`. Use `Authorization: Bearer <access_token>` nas chamadas autenticadas. `GET /usuarios/eu` informa o perfil ativo e permite exibir as ações correspondentes. [Autenticação e permissões](autenticacao.md).
 2. Para sensores, envie `inicio` e `fim` no formato RFC 3339 com fuso. Trate a resposta vazia como ausência de leituras no intervalo e `503` como indisponibilidade da fonte. [Parâmetros, unidades e exemplo de resposta](consulta_sensores.md#contrato-http).
 3. Para enviar uma foto, use `multipart/form-data` com o campo `arquivo`. Guarde o `foto_id` devolvido. Se usar `Idempotency-Key`, conserve a chave ao repetir o envio do mesmo arquivo. `201` indica criação e `200` indica repetição confirmada. Os metadados retornam JSON. A rota `/arquivo` entrega bytes e exige o cabeçalho Bearer, inclusive para exibir a imagem no navegador. [Exemplos de upload e download](fotografias.md#rotas).
-4. Consulte `/api/fotografias/{foto_id}/analise` pelo UUID. Enquanto a tarefa ainda não produziu um resultado, `resultado` pode ser nulo. Para o histórico, passe `?versao_pipeline=<id_exato>`. O estado OCR `sem_texto` indica que a análise terminou sem reconhecer texto. [Estados e exemplo de resposta](analise_imagens.md#rota-de-consulta).
+4. Liste as fotos com `GET /api/fotografias?limite=24` e siga `proximo_cursor` até `null`. Com `ordenar=capturada_em_utc`, só entram fotos com EXIF com fuso.
+5. Consulte `/api/fotografias/{foto_id}/analise` pelo UUID. `versoes_disponiveis` lista as versões com tarefa para a foto. Enquanto a tarefa ainda não produziu um resultado, `resultado` pode ser nulo. Para o histórico, passe `?versao_pipeline=<id_exato>`. O estado OCR `sem_texto` indica que a análise terminou sem reconhecer texto. [Estados e exemplo de resposta](analise_imagens.md#rota-de-consulta).
 
 Use o código HTTP para orientar a interface. `401` indica sessão inválida ou expirada, `403` indica permissão insuficiente e `422` indica entrada inválida. No login, `429` inclui `Retry-After`. O campo JSON `detail` pode ser uma mensagem ou um objeto com `codigo`, `mensagem` e `identificador_requisicao`. [Erros de fotografias](fotografias.md#erros) · [Erros de sensores](consulta_sensores.md#erros).
 
@@ -43,6 +49,6 @@ Janela temporal `[inicio,fim)` em UTC, com fuso obrigatório e teto de leituras.
 
 O produtor `camera-producer` publica `cameras/<camera_id>/capturas` (QoS 1) com `event_id`, `camera_id`, `timestamp`, `bucket`, `object_key`, `content_type`, `sha256`, `size_bytes`, `source` e `version_id` quando disponível. Esse evento não cadastra automaticamente linhas em `app.fotografias` nem dispara a IA.
 
-## Escopo de consulta
+## Interface web
 
-As rotas de fotografia operam por UUID. A consulta por intervalo se aplica às leituras dos sensores.
+A interface (`services/interface-web`) consome somente estas rotas, na mesma origem, por um Nginx. Detalhes de telas, regras e operação: [interface_web.md](interface_web.md).

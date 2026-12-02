@@ -1,6 +1,11 @@
 """Login humano e administracao de contas."""
+import base64
+import binascii
+from datetime import datetime, timezone
+from typing import Annotated, Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel
 from auth_service.banco_dados import obter_repositorio
 from auth_service.usuarios import (
     EntradaLogin, CriacaoUsuario, AlteracaoUsuario, UsuarioPublico, UsuarioDuplicado,
@@ -51,6 +56,43 @@ def criar_usuario(dados_entrada: CriacaoUsuario, administrador=Depends(exigir_ad
                                  gerar_hash_senha(dados_entrada.senha.get_secret_value()), dados_entrada.papel)
     except UsuarioDuplicado:
         raise HTTPException(status_code=409, detail="Nome de usuário já cadastrado.") from None
+
+
+class PaginaUsuarios(BaseModel):
+    itens: list[UsuarioPublico]
+    proximo_cursor: str | None
+    limite: int
+
+
+def codificar_cursor_usuario(usuario):
+    texto = f"{usuario['criado_em'].astimezone(timezone.utc).isoformat()}|{usuario['identificador']}"
+    return base64.urlsafe_b64encode(texto.encode()).decode().rstrip("=")
+
+
+def decodificar_cursor_usuario(cursor):
+    try:
+        criado, identificador = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode().split("|")
+        instante = datetime.fromisoformat(criado)
+        if instante.tzinfo is None:
+            raise ValueError()
+        return instante, UUID(identificador)
+    except (ValueError, binascii.Error, UnicodeError):
+        raise HTTPException(status_code=422, detail="Cursor de paginação inválido.") from None
+
+
+@router.get("/usuarios", response_model=PaginaUsuarios, summary="Listar contas (administrador)")
+def listar_usuarios(limite: Annotated[int, Query(ge=1, le=100)] = 50,
+                    cursor: Annotated[str | None, Query(max_length=256)] = None,
+                    papel: Literal["cliente", "administrador"] | None = None, ativo: bool | None = None,
+                    administrador=Depends(exigir_administrador), repositorio=Depends(obter_repositorio)):
+    apos = decodificar_cursor_usuario(cursor) if cursor else None
+    linhas = list(repositorio.listar(limite=limite, apos=apos, papel=papel, ativo=ativo))
+    proximo = None
+    if len(linhas) > limite:
+        linhas = linhas[:limite]
+        proximo = codificar_cursor_usuario(linhas[-1])
+    return PaginaUsuarios(itens=[UsuarioPublico.model_validate(dict(l)) for l in linhas],
+                          proximo_cursor=proximo, limite=limite)
 
 
 @router.patch("/usuarios/{identificador}", response_model=UsuarioPublico)

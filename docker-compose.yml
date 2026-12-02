@@ -35,12 +35,15 @@ services:
       MQTT_HOST: mosquitto
       MQTT_PORT: 1883
       SENSOR_ID: ${SENSOR_ID:-sensor-01}
-      SENSOR_TYPE: ${SENSOR_TYPE:-temperatura}
-      SENSOR_UNIT: ${SENSOR_UNIT:-C}
+      SENSOR_TYPE: ${SENSOR_TYPE:-}
+      SENSOR_UNIT: ${SENSOR_UNIT:-}
       SENSOR_INTERVAL_SECONDS: ${SENSOR_INTERVAL_SECONDS:-5}
-      SENSOR_BASE_VALUE: ${SENSOR_BASE_VALUE:-23.4}
-      SENSOR_AMPLITUDE: ${SENSOR_AMPLITUDE:-1.5}
-      SENSOR_NOISE: ${SENSOR_NOISE:-0.05}
+      SENSOR_SCENARIO: ${SENSOR_SCENARIO:-temperado}
+      SENSOR_SEED: ${SENSOR_SEED:-0}
+      SENSOR_CYCLE_SECONDS: ${SENSOR_CYCLE_SECONDS:-86400}
+      SENSOR_BASE_VALUE: ${SENSOR_BASE_VALUE:-}
+      SENSOR_AMPLITUDE: ${SENSOR_AMPLITUDE:-}
+      SENSOR_NOISE: ${SENSOR_NOISE:-}
     restart: unless-stopped
     networks:
       - sd-net
@@ -127,7 +130,10 @@ services:
       LIMITE_LEITURAS: ${LIMITE_LEITURAS:-1000}
       TEMPO_LIMITE_INFLUX_SEGUNDOS: ${TEMPO_LIMITE_INFLUX_SEGUNDOS:-10}
       LIMITE_RESPOSTA_INFLUX_BYTES: ${LIMITE_RESPOSTA_INFLUX_BYTES:-2097152}
-      UNIDADES_INFLUX_CONFIRMADAS: ${UNIDADES_INFLUX_CONFIRMADAS:-false}
+      UNIDADES_INFLUX_CONFIRMADAS: ${UNIDADES_INFLUX_CONFIRMADAS:-}
+      # remota (InfluxDB do professor, HTTPS) ou simulada (InfluxDB local do Compose, esquema leitura_sensor).
+      ORIGEM_INFLUX_LEITURA: ${ORIGEM_INFLUX_LEITURA:-remota}
+      ESQUEMA_INFLUX_LEITURA: ${ESQUEMA_INFLUX_LEITURA:-campo_por_variavel}
       # Fotografias: gateway S3 interno do SeaweedFS (rede infra-v2-net), sem porta publicada pela API.
       ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
       BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
@@ -157,6 +163,32 @@ services:
     networks:
       - sd-net
       - infra-v2-net
+
+  interface-web:
+    profiles: [infra-v2]
+    build:
+      context: ./services/interface-web
+    # Mesma origem para a interface e a API: o Nginx serve o build estático e encaminha as rotas da API.
+    ports:
+      - "127.0.0.1:${PORTA_INTERFACE_WEB:-8080}:8080"
+    depends_on:
+      auth-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/saude-interface"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 128m
+    restart: unless-stopped
+    networks:
+      - sd-net
 
   influxdb:
     image: influxdb:2.7.12

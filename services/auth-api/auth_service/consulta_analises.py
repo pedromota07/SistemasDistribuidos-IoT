@@ -83,6 +83,8 @@ class AnalisePublica(BaseModel):
     versao_pipeline: str
     tarefa: TarefaPublica | None
     resultado: ResultadoPublico | None
+    # Versões com tarefa registrada para a foto (mais recente primeiro), para alternar a consulta.
+    versoes_disponiveis: list[str] = []
 
 
 class RepositorioConsultaAnalises:
@@ -118,10 +120,13 @@ class RepositorioConsultaAnalises:
                     "SELECT indice, classe, confianca, x_min, y_min, x_max, y_max, estado_ocr, texto_ocr "
                     "FROM app.deteccoes_analise WHERE foto_id=%s AND versao_pipeline=%s ORDER BY indice",
                     (foto_id, versao)).fetchall()
-        return montar_analise(foto, tarefa, resultado, deteccoes, versao)
+            versoes = [linha["versao_pipeline"] for linha in conexao.execute(
+                "SELECT versao_pipeline FROM app.tarefas_analise WHERE foto_id=%s ORDER BY criado_em DESC",
+                (foto_id,)).fetchall()]
+        return montar_analise(foto, tarefa, resultado, deteccoes, versao, versoes)
 
 
-def montar_analise(foto, tarefa, resultado, deteccoes, versao_pipeline):
+def montar_analise(foto, tarefa, resultado, deteccoes, versao_pipeline, versoes_disponiveis=()):
     publico = None
     if resultado:
         publico = ResultadoPublico(
@@ -143,7 +148,8 @@ def montar_analise(foto, tarefa, resultado, deteccoes, versao_pipeline):
         estado_analise = foto["estado_analise"]
     return AnalisePublica(foto_id=foto["foto_id"], estado_analise=estado_analise,
                           estado_armazenamento=foto["estado_armazenamento"], versao_pipeline=versao_pipeline,
-                          tarefa=TarefaPublica(**dict(tarefa)) if tarefa else None, resultado=publico)
+                          tarefa=TarefaPublica(**dict(tarefa)) if tarefa else None, resultado=publico,
+                          versoes_disponiveis=list(versoes_disponiveis))
 
 
 @lru_cache

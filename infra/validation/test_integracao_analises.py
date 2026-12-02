@@ -198,8 +198,8 @@ class TestIntegracaoAnalises(unittest.TestCase):
 
     # ---------- testes ----------
     def test_01_migracao_004_aditiva_e_reexecucao(self):
-        self.assertEqual(self.migracoes, {2: True, 3: True, 4: True, 5: True, 6: True})
-        self.assertEqual(self.reaplicacao, {2: False, 3: False, 4: False, 5: False, 6: False})
+        self.assertEqual(self.migracoes, {2: True, 3: True, 4: True, 5: True, 6: True, 7: True})
+        self.assertEqual(self.reaplicacao, dict.fromkeys(self.migracoes, False))
 
     def test_02_upload_enfileira_na_mesma_transacao(self):
         resposta = self.enviar(gerar_imagem())

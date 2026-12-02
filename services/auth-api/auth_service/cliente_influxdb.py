@@ -14,7 +14,8 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from auth_service.consulta_sensores import (
-    CAMPOS_PERMITIDOS, FalhaConsulta, instante_em_nanos, instante_utc,
+    CAMPOS_PERMITIDOS, NANOS_POR_SEGUNDO, FalhaConsulta, IntervaloConsulta,
+    instante_em_nanos, instante_utc,
 )
 
 
@@ -26,6 +27,16 @@ def inteiro_configurado(nome, padrao, minimo, maximo):
         return valor
     except ValueError:
         raise FalhaConsulta("configuracao_invalida", 503) from None
+
+
+# Esquema do ingestor local de laboratório (services/sensor-ingestor): measurement único,
+# campo "valor" e tag "tipo" em português. Mapeado para os mesmos campos da fonte remota.
+TIPOS_LEITURA_SENSOR = {"temperatura": "temperature", "umidade": "humidity", "pressao": "pressure", "rssi": "rssi"}
+UNIDADES_LEITURA_SENSOR = {"temperatura": "C", "umidade": "%", "pressao": "Pa"}
+ORIGENS = ("remota", "simulada")
+ESQUEMAS = ("campo_por_variavel", "leitura_sensor")
+# A fonte simulada é o InfluxDB do Compose, acessado pela rede interna (sem TLS).
+HOSTS_SIMULADOS = ("influxdb",)
 
 
 def janela_consulta():
@@ -44,13 +55,19 @@ class ConfiguracaoLeitura:
     timeout: int = 10
     maximo_bytes: int = 2_097_152
     unidades_confirmadas: bool = False
+    origem: str = "remota"
+    esquema: str = "campo_por_variavel"
 
     def __post_init__(self):
         try:
+            if self.origem not in ORIGENS or self.esquema not in ESQUEMAS:
+                raise ValueError()
             destino = urlsplit(self.url)
-            # TLS obrigatório fora do loopback de testes. Sem URL com credencial ou caminhos arbitrários.
+            # TLS obrigatório fora do loopback de testes e da fonte simulada interna do Compose.
+            # Sem URL com credencial ou caminhos arbitrários.
+            hosts_http = ("127.0.0.1", "localhost", "::1") + (HOSTS_SIMULADOS if self.origem == "simulada" else ())
             if (destino.scheme != "https" and not (
-                destino.scheme == "http" and destino.hostname in ("127.0.0.1", "localhost", "::1")
+                destino.scheme == "http" and destino.hostname in hosts_http
             )) or not destino.hostname or destino.username or destino.password or destino.query or destino.fragment or destino.path not in ("", "/"):
                 raise ValueError()
             if destino.port is not None and not 1 <= destino.port <= 65535:
@@ -75,10 +92,13 @@ class ConfiguracaoLeitura:
         valores = [os.getenv(nome, "") for nome in nomes]
         if not all(valores):
             raise FalhaConsulta("origem_nao_configurada", 503)
-        confirmacao = os.getenv("UNIDADES_INFLUX_CONFIRMADAS", "false")
+        origem = os.getenv("ORIGEM_INFLUX_LEITURA", "remota")
+        esquema = os.getenv("ESQUEMA_INFLUX_LEITURA", "campo_por_variavel")
+        confirmacao = os.getenv("UNIDADES_INFLUX_CONFIRMADAS", "") or (
+            "true" if origem == "simulada" and esquema == "leitura_sensor" else "false")
         if confirmacao not in ("true", "false"):
             raise FalhaConsulta("configuracao_invalida", 503)
-        return cls(*valores,
+        return cls(*valores, origem=origem, esquema=esquema,
                    campos=tuple(os.getenv("CAMPOS_INFLUX_LEITURA", ",".join(CAMPOS_PERMITIDOS)).split(",")),
                    limite=inteiro_configurado("LIMITE_LEITURAS", 1000, 1, 10000),
                    timeout=inteiro_configurado("TEMPO_LIMITE_INFLUX_SEGUNDOS", 10, 1, 30),
@@ -86,14 +106,66 @@ class ConfiguracaoLeitura:
                    unidades_confirmadas=confirmacao == "true")
 
 
-def construir_consulta(configuracao, intervalo):
+def consulta_base(configuracao, intervalo):
     campos = " or ".join(f'r._field == {json.dumps(campo)}' for campo in configuracao.campos)
+    consulta = (f'from(bucket: {json.dumps(configuracao.bucket)})\n'
+                f'  |> range(start: {instante_utc(intervalo.inicio_ns)}, stop: {instante_utc(intervalo.fim_ns)})\n'
+                f'  |> filter(fn: (r) => r._measurement == {json.dumps(configuracao.medicao)})\n')
+    if configuracao.esquema == "leitura_sensor":
+        tipos = {tipo: campo for tipo, campo in TIPOS_LEITURA_SENSOR.items() if campo in configuracao.campos}
+        filtro_tipos = []
+        for tipo in tipos:
+            filtro = f"r.tipo == {json.dumps(tipo)}"
+            if configuracao.unidades_confirmadas and tipo in UNIDADES_LEITURA_SENSOR:
+                filtro = f"({filtro} and r.unidade == {json.dumps(UNIDADES_LEITURA_SENSOR[tipo])})"
+            filtro_tipos.append(filtro)
+        conversao = "".join(f"if r.tipo == {json.dumps(tipo)} then {json.dumps(campo)} else "
+                            for tipo, campo in tipos.items()) + '""'
+        consulta += ('  |> filter(fn: (r) => r._field == "valor")\n'
+                     f'  |> filter(fn: (r) => {" or ".join(filtro_tipos)})\n'
+                     f'  |> map(fn: (r) => ({{r with _field: {conversao}}}))\n')
+    return consulta + f'  |> filter(fn: (r) => {campos})\n'
+
+
+def construir_consulta(configuracao, intervalo):
     # limit é por tabela Flux: o parser também aplica limite global e recusa excedentes.
-    return (f'from(bucket: {json.dumps(configuracao.bucket)})\n'
-            f'  |> range(start: {instante_utc(intervalo.inicio_ns)}, stop: {instante_utc(intervalo.fim_ns)})\n'
-            f'  |> filter(fn: (r) => r._measurement == {json.dumps(configuracao.medicao)})\n'
-            f'  |> filter(fn: (r) => {campos})\n'
-            f'  |> limit(n: {configuracao.limite + 1})')
+    return consulta_base(configuracao, intervalo) + f'  |> limit(n: {configuracao.limite + 1})'
+
+
+def janela_agregacao(configuracao, intervalo):
+    janelas = configuracao.limite // len(configuracao.campos)
+    if janelas == 0:
+        raise FalhaConsulta("limite_leituras_excedido", 422)
+    duracao = intervalo.fim_ns - intervalo.inicio_ns
+    divisao = janelas * NANOS_POR_SEGUNDO
+    return (duracao + divisao - 1) // divisao
+
+
+def construir_consulta_agregada(configuracao, intervalo, segundos):
+    # Uma série por campo. Alinhar a primeira janela ao início do pedido limita
+    # o total de pontos, inclusive quando o intervalo não começa em segundo inteiro.
+    deslocamento = intervalo.inicio_ns % (segundos * NANOS_POR_SEGUNDO)
+    return consulta_base(configuracao, intervalo) + (
+        '  |> filter(fn: (r) => exists r._value)\n'
+        '  |> toFloat()\n'
+        '  |> group(columns: ["_measurement", "_field", "_start", "_stop"])\n'
+        f'  |> aggregateWindow(every: {segundos}s, offset: {deslocamento}ns, '
+        'fn: mean, createEmpty: false, timeSrc: "_start")')
+
+
+def construir_consulta_vizinhas(configuracao, alvos, tolerancia):
+    consultas = []
+    for alvo in alvos:
+        for inicio, fim, seletor in ((alvo - tolerancia, alvo, "last"),
+                                      (alvo, alvo + tolerancia + 1, "first")):
+            if inicio >= fim:
+                continue
+            consultas.append(consulta_base(configuracao, IntervaloConsulta(inicio, fim)) + (
+                '  |> filter(fn: (r) => exists r._value)\n'
+                '  |> group(columns: ["_measurement", "_field"])\n'
+                '  |> sort(columns: ["_time"])\n'
+                f'  |> {seletor}()'))
+    return consultas[0] if len(consultas) == 1 else "union(tables: [" + ",\n".join(consultas) + "])"
 
 
 class RecusarRedirecionamento(HTTPRedirectHandler):
@@ -108,8 +180,37 @@ class ClienteInfluxLeitura:
         self.abrir = abrir or build_opener(ProxyHandler({}), RecusarRedirecionamento()).open
 
     def consultar_medicoes(self, intervalo):
+        return self._consultar(construir_consulta(self.configuracao, intervalo), intervalo)
+
+    def consultar_serie(self, intervalo, resolucao="auto"):
+        if resolucao != "agregada":
+            try:
+                return self.consultar_medicoes(intervalo), None
+            except FalhaConsulta as falha:
+                if resolucao != "auto" or falha.codigo not in ("limite_leituras_excedido", "resposta_externa_excessiva"):
+                    raise
+        segundos = janela_agregacao(self.configuracao, intervalo)
+        consulta = construir_consulta_agregada(self.configuracao, intervalo, segundos)
+        return self._consultar(consulta, intervalo), segundos
+
+    def consultar_vizinhas(self, alvos, tolerancia):
+        alvos = sorted(set(alvos))
+        leituras = []
+        # Cada alvo retorna até dois pontos por campo. Lotes mantêm a consulta Flux
+        # e a resposta pequenas mesmo com muitas fotos no período.
+        tamanho_lote = 12
+        prazo = time.monotonic() + self.configuracao.timeout
+        for i in range(0, len(alvos), tamanho_lote):
+            lote = alvos[i:i + tamanho_lote]
+            intervalo = IntervaloConsulta(lote[0] - tolerancia, lote[-1] + tolerancia + 1)
+            consulta = construir_consulta_vizinhas(self.configuracao, lote, tolerancia)
+            leituras.extend(self._consultar(consulta, intervalo, limite=2 * len(lote) * len(self.configuracao.campos),
+                                           prazo=prazo))
+        return leituras
+
+    def _consultar(self, consulta, intervalo, *, limite=None, prazo=None):
         configuracao = self.configuracao
-        corpo = json.dumps({"query": construir_consulta(configuracao, intervalo), "type": "flux",
+        corpo = json.dumps({"query": consulta, "type": "flux",
                             "dialect": {"header": True, "delimiter": ",",
                                         "annotations": ["datatype", "group", "default"],
                                         "dateTimeFormat": "RFC3339Nano"}}).encode("utf-8")
@@ -120,8 +221,11 @@ class ClienteInfluxLeitura:
                                  "Accept-Encoding": "identity",
                              })
         inicio = time.monotonic()
+        prazo = inicio + configuracao.timeout if prazo is None else prazo
+        if prazo <= inicio:
+            raise FalhaConsulta("tempo_externo_excedido", 504)
         try:
-            with self.abrir(requisicao, timeout=configuracao.timeout) as resposta:
+            with self.abrir(requisicao, timeout=prazo - inicio) as resposta:
                 if resposta.status != 200:
                     raise FalhaConsulta("resposta_externa_inesperada")
                 tipo = resposta.headers.get("Content-Type", "").split(";")[0].strip().lower()
@@ -129,7 +233,7 @@ class ClienteInfluxLeitura:
                     raise FalhaConsulta("formato_externo_invalido")
                 conteudo = bytearray()
                 while True:
-                    if time.monotonic() - inicio > configuracao.timeout:
+                    if time.monotonic() > prazo:
                         raise FalhaConsulta("tempo_externo_excedido", 504)
                     parte = resposta.read1(min(65536, configuracao.maximo_bytes + 1 - len(conteudo)))
                     if not parte:
@@ -137,9 +241,9 @@ class ClienteInfluxLeitura:
                     conteudo.extend(parte)
                     if len(conteudo) > configuracao.maximo_bytes:
                         raise FalhaConsulta("resposta_externa_excessiva")
-                if time.monotonic() - inicio > configuracao.timeout:
+                if time.monotonic() > prazo:
                     raise FalhaConsulta("tempo_externo_excedido", 504)
-            return interpretar_csv(bytes(conteudo), configuracao, intervalo)
+            return interpretar_csv(bytes(conteudo), configuracao, intervalo, limite=limite)
         except HTTPError as erro:
             estado = erro.code
             erro.close()
@@ -156,14 +260,15 @@ class ClienteInfluxLeitura:
             raise FalhaConsulta("origem_indisponivel", 503) from None
 
 
-def interpretar_csv(conteudo, configuracao, intervalo):
+def interpretar_csv(conteudo, configuracao, intervalo, *, limite=None):
     try:
-        return _interpretar_csv(conteudo.decode("utf-8-sig"), configuracao, intervalo)
+        return _interpretar_csv(conteudo.decode("utf-8-sig"), configuracao, intervalo,
+                               configuracao.limite if limite is None else limite)
     except (UnicodeError, csv.Error, ValueError, OverflowError):
         raise FalhaConsulta("resposta_externa_invalida") from None
 
 
-def _interpretar_csv(texto, configuracao, intervalo):
+def _interpretar_csv(texto, configuracao, intervalo, limite):
     anotacoes = {}
     cabecalho = None
     registros = []
@@ -223,7 +328,7 @@ def _interpretar_csv(texto, configuracao, intervalo):
                 marcadores[nome] = dados[nome] if dados[nome] != "" else None
         registros.append({"instante": instante_utc(instante), "campo": dados["_field"],
                           "valor": valor, "marcadores": marcadores})
-        if len(registros) > configuracao.limite:
+        if len(registros) > limite:
             raise FalhaConsulta("limite_leituras_excedido", 422)
     # Um bloco interrompido após anotações não equivale a resultado vazio.
     if anotacoes and cabecalho is None:
