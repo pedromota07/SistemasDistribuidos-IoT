@@ -15,7 +15,7 @@ from auth_service.consulta_painel import (
     obter_repositorio_painel, utc_texto,
 )
 from auth_service.consulta_sensores import FalhaConsulta, IntervaloConsulta, instante_em_nanos, montar_resposta
-from auth_service.historico_integrado import REGRA_CORRELACAO, correlacionar
+from auth_service.historico_integrado import REGRA_CORRELACAO, correlacionar, nanos_de_datetime
 from auth_service.permissoes import exigir_administrador, exigir_consulta_fotografias, exigir_consulta_sensores
 
 router = APIRouter(tags=["interface web"])
@@ -108,10 +108,15 @@ def historico_integrado(
     leituras, campos = [], []
     try:
         configuracao = ConfiguracaoLeitura.ambiente()
-        leituras = ClienteInfluxLeitura(configuracao).consultar_medicoes(intervalo_sensores)
+        cliente = ClienteInfluxLeitura(configuracao)
+        serie, janela = cliente.consultar_serie(intervalo_sensores)
+        # Em períodos densos o gráfico usa médias, mas a correspondência usa
+        # os pontos brutos imediatamente antes e depois de cada captura.
+        leituras = serie if janela is None else cliente.consultar_vizinhas(
+            [nanos_de_datetime(foto.capturada_em_utc) for foto in com_horario], margem)
         campos = list(configuracao.campos)
         sensores.update(estado="disponivel", origem=configuracao.origem,
-                        consulta=montar_resposta(intervalo_sensores, leituras, configuracao, identificador))
+                        consulta=montar_resposta(intervalo_sensores, serie, configuracao, identificador, janela))
     except FalhaConsulta as falha:
         sensores.update(estado="nao_configurado" if falha.codigo == "origem_nao_configurada" else "indisponivel",
                         codigo=falha.codigo)

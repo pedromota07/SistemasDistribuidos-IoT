@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useHistoricoIntegrado } from "../api/consultas";
 import type { HistoricoIntegrado as Dados } from "../api/tipos";
 import { Aviso, Cabecalho, Carregando, FalhaConsulta, Rotulo, Secao, Selecao, Selo, Vazio } from "../componentes/base";
-import { GraficoSerie } from "../componentes/GraficoSerie";
+import { CartaoSerie } from "../componentes/GraficoSerie";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
 import { seriesPorCampo } from "./Sensores";
 import { formatarDiferenca, formatarInstante, localParaRfc3339, periodoRecente } from "../util/datas";
@@ -13,7 +13,12 @@ const TOLERANCIAS = [60, 300, 600, 1800, 3600];
 
 function EstadoSensores({ sensores }: { sensores: Dados["sensores"] }) {
   if (sensores.estado === "disponivel") {
-    return <span className="text-sm">Origem: <b>{ORIGEM_SENSORES[sensores.origem ?? ""] ?? sensores.origem}</b></span>;
+    return <div className="text-sm">
+      <span>Origem: <b>{ORIGEM_SENSORES[sensores.origem ?? ""] ?? sensores.origem}</b></span>
+      {sensores.consulta?.agregacao && <p className="mt-1 text-xs text-slate-600">
+        Gráficos com médias por janela de {sensores.consulta.agregacao.janela_segundos} s. A tabela usa leituras brutas.
+      </p>}
+    </div>;
   }
   return (
     <Aviso tom={sensores.estado === "nao_configurado" ? "atencao" : "erro"}
@@ -30,7 +35,17 @@ export function HistoricoIntegrado() {
   const [tolerancia, definirTolerancia] = useState(600);
   const consulta = useHistoricoIntegrado(periodo.inicio, periodo.fim, tolerancia);
   const dados = consulta.data;
-  const series = useMemo(() => (dados?.sensores.consulta ? seriesPorCampo(dados.sensores.consulta) : {}), [dados]);
+  const series = useMemo(() => {
+    if (!dados?.sensores.consulta) return {};
+    const inicio = Date.parse(dados.inicio);
+    const fim = Date.parse(dados.fim);
+    return Object.fromEntries(Object.entries(seriesPorCampo(dados.sensores.consulta)).map(([campo, pontos]) => [
+      campo, pontos.filter(ponto => {
+        const instante = Date.parse(ponto.instante);
+        return instante >= inicio && instante < fim;
+      }),
+    ]));
+  }, [dados]);
   const marcas = useMemo(() => (dados?.fotografias ?? []).map((foto) => ({ instante: foto.capturada_em_utc!, rotulo: foto.foto_id.slice(0, 4) })), [dados]);
   const correspondencias = useMemo(() => new Map((dados?.correspondencias ?? []).map((item) => [item.foto_id, item])), [dados]);
   const campos = dados?.sensores.consulta?.campos_consultados ?? [];
@@ -63,14 +78,12 @@ export function HistoricoIntegrado() {
           {dados.sensores.consulta && (dados.sensores.consulta.quantidade === 0 ? (
             <Secao><Vazio titulo="Sem leituras de sensores no período" /></Secao>
           ) : (
-            <div className="grid gap-4 xl:grid-cols-2">
+            <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
               {campos.map((campo) => (
-                <Secao key={campo} titulo={`${CAMPO_SENSOR[campo] ?? campo}${unidades[campo] ? ` (${unidades[campo]})` : ""}`}>
-                  {series[campo]?.length ? (
-                    <GraficoSerie titulo={CAMPO_SENSOR[campo] ?? campo} unidade={unidades[campo] ?? null} pontos={series[campo]}
-                      inicio={dados.inicio} fim={dados.fim} marcas={marcas} />
-                  ) : <Vazio titulo="Sem valores no período" />}
-                </Secao>
+                <CartaoSerie key={campo} campo={campo} titulo={CAMPO_SENSOR[campo] ?? campo} unidade={unidades[campo] ?? null}
+                  pontos={series[campo]} intervalo={{ inicio: Date.parse(dados.inicio), fim: Date.parse(dados.fim) }} marcas={marcas}
+                  janelaSegundos={dados.sensores.consulta?.agregacao?.janela_segundos}
+                  chaveVisao={`${dados.inicio}:${dados.fim}`} mensagemVazia="Sem valores no período" />
               ))}
             </div>
           ))}

@@ -3,13 +3,14 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import math
+import random
 import sys
 import unittest
 import uuid
 import json
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sensor-simulator"))
-from app.sensor import SensorConfig, SensorSimulado, construir_evento
+from app.sensor import CENARIOS, SensorConfig, SensorSimulado, construir_evento, simular_ciclo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sensor-ingestor"))
 from ingestion.contract import validar_evento
 
@@ -50,8 +51,42 @@ class TestSensor(unittest.TestCase):
         self.assertEqual(evento, {
             "event_id": "e-001", "sensor_id": "sensor-01",
             "timestamp": "2026-11-16T14:32:05.123Z",
-            "tipo": "temperatura", "valor": 23.4, "unidade": "C",
+            "tipo": "temperatura", "valor": 23.4, "unidade": "C", "origem": "simulada",
         })
+
+    def test_tres_grandezas_com_uuid_e_horario_de_origem_comum(self):
+        tipos = ("temperatura", "umidade", "pressao")
+        unidades = ("C", "%", "Pa")
+        amostras = CENARIOS["temperado"]
+        def estacao():
+            return [
+                SensorSimulado(SensorConfig("sensor-01", tipo, unidade, *params),
+                               rng=random.Random(f"semente:{tipo}"), periodo=86400,
+                               fase=math.pi if tipo == "umidade" else 0)
+                for tipo, unidade, params in zip(tipos, unidades, amostras)
+            ]
+        sensores, outros = estacao(), estacao()
+        agora = datetime(2026, 11, 16, 14, 32, 5, 123000, timezone.utc)
+        uuids = set()
+        anterior = None
+        for n in range(60):
+            eventos = simular_ciclo(sensores, n * 5, agora + timedelta(seconds=n * 5))
+            valores = [e["valor"] for e in eventos]
+            self.assertEqual(valores, [e["valor"] for e in simular_ciclo(outros, n * 5, agora)])
+            self.assertEqual({e["timestamp"] for e in eventos}, {
+                (agora + timedelta(seconds=n * 5)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            })
+            for tipo, unidade, valor, limites, evento in zip(
+                tipos, unidades, valores, ((15, 35), (0, 100), (98000, 105000)), eventos
+            ):
+                leitura = validar_evento("sensores/sensor-01/leituras", json.dumps(evento).encode())
+                self.assertEqual((leitura.tipo, leitura.unidade, leitura.origem), (tipo, unidade, "simulada"))
+                self.assertTrue(limites[0] < valor < limites[1])
+                uuids.add(uuid.UUID(leitura.event_id))
+            if anterior:
+                self.assertTrue(all(abs(a - b) <= maximo for a, b, maximo in zip(valores, anterior, (0.12, 0.5, 7))))
+            anterior = valores
+        self.assertEqual(len(uuids), 180)
 
     def test_converte_fuso_para_utc(self):
         horario = datetime(2026, 11, 16, 11, 32, 5, tzinfo=timezone(timedelta(hours=-3)))

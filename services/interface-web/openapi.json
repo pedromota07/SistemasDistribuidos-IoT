@@ -740,6 +740,21 @@
        "type": "string",
        "title": "Fim"
       }
+     },
+     {
+      "name": "resolucao",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "auto",
+        "bruta",
+        "agregada"
+       ],
+       "type": "string",
+       "default": "auto",
+       "title": "Resolucao"
+      }
      }
     ],
     "responses": {
@@ -885,6 +900,25 @@
  },
  "components": {
   "schemas": {
+   "AgregacaoSensores": {
+    "properties": {
+     "metodo": {
+      "type": "string",
+      "const": "media",
+      "title": "Metodo"
+     },
+     "janela_segundos": {
+      "type": "integer",
+      "title": "Janela Segundos"
+     }
+    },
+    "type": "object",
+    "required": [
+     "metodo",
+     "janela_segundos"
+    ],
+    "title": "AgregacaoSensores"
+   },
    "AlteracaoUsuario": {
     "properties": {
      "ativo": {
@@ -1644,6 +1678,25 @@
       ],
       "title": "Origem",
       "default": "remota"
+     },
+     "resolucao": {
+      "type": "string",
+      "enum": [
+       "bruta",
+       "agregada"
+      ],
+      "title": "Resolucao",
+      "default": "bruta"
+     },
+     "agregacao": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AgregacaoSensores"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "identificador_requisicao": {
       "type": "string",

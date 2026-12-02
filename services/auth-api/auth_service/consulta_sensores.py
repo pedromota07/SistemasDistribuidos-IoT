@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 CAMPOS_PERMITIDOS = ("temperature", "humidity", "pressure", "rssi")
 UNIDADES_PREVISTAS = {"temperature": "°C", "humidity": "%", "pressure": "Pa", "rssi": None}
+NANOS_POR_SEGUNDO = 1_000_000_000
 EPOCA = datetime(1970, 1, 1, tzinfo=timezone.utc)
 PADRAO_INSTANTE = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})")
 
@@ -61,6 +62,7 @@ class ParametrosConsulta(BaseModel):
     model_config = ConfigDict(extra="forbid")
     inicio: str
     fim: str
+    resolucao: Literal["auto", "bruta", "agregada"] = "auto"
 
 
 class LeituraSensor(BaseModel):
@@ -68,6 +70,11 @@ class LeituraSensor(BaseModel):
     campo: str
     valor: float | int | None
     marcadores: dict[str, str | None]
+
+
+class AgregacaoSensores(BaseModel):
+    metodo: Literal["media"]
+    janela_segundos: int
 
 
 class RespostaSensores(BaseModel):
@@ -81,10 +88,12 @@ class RespostaSensores(BaseModel):
     unidades: dict[str, str | None]
     unidades_confirmadas: bool
     origem: Literal["remota", "simulada"] = "remota"
+    resolucao: Literal["bruta", "agregada"] = "bruta"
+    agregacao: AgregacaoSensores | None = None
     identificador_requisicao: str
 
 
-def montar_resposta(intervalo, leituras, configuracao, identificador):
+def montar_resposta(intervalo, leituras, configuracao, identificador, janela_segundos=None):
     presentes = {leitura["campo"] for leitura in leituras}
     return {
         "inicio": instante_utc(intervalo.inicio_ns), "fim": instante_utc(intervalo.fim_ns),
@@ -95,5 +104,7 @@ def montar_resposta(intervalo, leituras, configuracao, identificador):
                      for campo in configuracao.campos},
         "unidades_confirmadas": configuracao.unidades_confirmadas,
         "origem": getattr(configuracao, "origem", "remota"),
+        "resolucao": "bruta" if janela_segundos is None else "agregada",
+        "agregacao": None if janela_segundos is None else {"metodo": "media", "janela_segundos": janela_segundos},
         "identificador_requisicao": identificador,
     }

@@ -47,6 +47,17 @@ class TestContrato(unittest.TestCase):
             '1794839525123000000',
         )
 
+    def test_origem_simulada_tag_de_baixa_cardinalidade_e_uuid_como_campo(self):
+        leitura = validar_evento(TOPICO, evento(origem="simulada", tipo="pressao", unidade="Pa", valor=101325))
+        tags, campos, _ = gerar_line_protocol(leitura).split(" ")
+        self.assertTrue(tags.endswith(",origem=simulada"))
+        self.assertNotIn("event_id", tags)
+        self.assertIn(f'event_id="{leitura.event_id}"', campos)
+        self.assertIsNone(validar_evento(TOPICO, evento()).origem)
+        for origem in ("remota", "", None):
+            with self.subTest(origem=origem), self.assertRaises(ValueError):
+                validar_evento(TOPICO, evento(origem=origem))
+
     def test_rejeita_topico_e_sensor_incompativeis(self):
         for topico in ("sensores/xx/leituras", "outro/sensor-01/leituras", "sensores/a/b/leituras"):
             with self.subTest(topico=topico), self.assertRaises(ValueError):

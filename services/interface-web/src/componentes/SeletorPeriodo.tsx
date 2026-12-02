@@ -7,18 +7,19 @@ export interface Periodo {
   fim: string;
 }
 
-const ATALHOS = [{ texto: "1 h", horas: 1 }, { texto: "6 h", horas: 6 }, { texto: "24 h", horas: 24 }, { texto: "7 dias", horas: 168 }];
+const ATALHOS = [{ texto: "15 min", horas: 0.25 }, { texto: "1 h", horas: 1 }, { texto: "6 h", horas: 6 },
+  { texto: "24 h", horas: 24 }, { texto: "7 dias", horas: 168 }];
 
 /** Período em horário local; a consulta usa RFC 3339 com o deslocamento explícito do navegador. */
 export function SeletorPeriodo({ inicial, janelaMaximaDias = 7, aoAplicar }: {
   inicial: { inicio: string; fim: string };
   janelaMaximaDias?: number;
-  aoAplicar: (periodo: Periodo) => void;
+  aoAplicar: (periodo: Periodo, horasRecentes: number | null) => void;
 }) {
   const [campos, definirCampos] = useState(inicial);
   const [erro, definirErro] = useState<string | null>(null);
 
-  const aplicar = (valores = campos) => {
+  const aplicar = (valores = campos, horasRecentes: number | null = null) => {
     const inicio = localParaRfc3339(valores.inicio);
     const fim = localParaRfc3339(valores.fim);
     if (!inicio || !fim) return definirErro("Informe início e fim.");
@@ -26,7 +27,7 @@ export function SeletorPeriodo({ inicial, janelaMaximaDias = 7, aoAplicar }: {
     if (duracao <= 0) return definirErro("O início deve ser anterior ao fim.");
     if (duracao > janelaMaximaDias * 86400_000) return definirErro(`Intervalo máximo de ${janelaMaximaDias} dias.`);
     definirErro(null);
-    aoAplicar({ inicio, fim });
+    aoAplicar({ inicio, fim }, horasRecentes);
     return undefined;
   };
 
@@ -42,7 +43,7 @@ export function SeletorPeriodo({ inicial, janelaMaximaDias = 7, aoAplicar }: {
       <div className="flex items-center gap-1" role="group" aria-label="Períodos recentes">
         {ATALHOS.filter((atalho) => atalho.horas <= janelaMaximaDias * 24).map((atalho) => (
           <Botao key={atalho.texto} type="button" variante="fantasma" className="px-2"
-            onClick={() => { const valores = periodoRecente(atalho.horas); definirCampos(valores); aplicar(valores); }}>
+            onClick={() => { const valores = periodoRecente(atalho.horas); definirCampos(valores); aplicar(valores, atalho.horas); }}>
             {atalho.texto}
           </Botao>
         ))}

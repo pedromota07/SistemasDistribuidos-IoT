@@ -16,7 +16,7 @@ sequenceDiagram
     A->>B: estado, papel e versão atuais da conta
     A->>A: exigir_consulta_sensores (cliente|administrador) → 403 se não
     A->>A: IntervaloConsulta.criar: fuso explícito, UTC, [inicio,fim), janela → 422
-    A->>L: consultar_medicoes(intervalo)
+    A->>L: consultar_serie(intervalo, resolucao)
     L->>I: POST /api/v2/query (Flux montado pelo servidor, timeout, sem retentativa)
     I-->>L: CSV anotado (#datatype, #group, #default)
     L-->>A: registros validados ou FalhaConsulta (502/503/504)
@@ -41,14 +41,14 @@ Tokens OAuth2 de serviço (`tipo=servico`) são recusados com 401 nesta rota.
 | `services/auth-api/tests/dados/leituras.csv` | Fixture sintética de CSV anotado com duas tabelas e nulo |
 | `infra/validation/test_integracao_usuarios.py` | Teste ponta a ponta: login real no PostgreSQL isolado → rota → adaptador → fonte HTTP local |
 
-O escritor do laboratório (`services/sensor-ingestor`) não foi alterado e não é
-importado pelo leitor. A rota fica na API existente para evitar outro contêiner
+O escritor do laboratório (`services/sensor-ingestor`) roda separadamente do
+leitor. A rota fica na API existente para evitar outro contêiner
 apenas para uma consulta; o prefixo `/api/sensores` separa recursos de negócio
 das rotas de conta (`/autenticacao`, `/usuarios`).
 
 ## Contrato HTTP
 
-`GET /api/sensores/leituras?inicio=<RFC3339>&fim=<RFC3339>`
+`GET /api/sensores/leituras?inicio=<RFC3339>&fim=<RFC3339>&resolucao=auto`
 
 - `inicio` e `fim` são obrigatórios, uma ocorrência cada, no formato
   `AAAA-MM-DDTHH:MM:SS[.fração até 9 dígitos](Z|±HH:MM)`. Datas sem fuso,
@@ -57,10 +57,15 @@ das rotas de conta (`/autenticacao`, `/usuarios`).
   `[inicio, fim)`; `inicio >= fim` → 422.
 - Janela máxima: `JANELA_CONSULTA_DIAS` (padrão 7, teto 31). Exatamente 7 dias
   é aceito; 7 dias + 1 ns é recusado.
-- Não existem parâmetros de limite, paginação ou Flux: qualquer parâmetro extra
-  → 422. O teto de leituras (`LIMITE_LEITURAS`, padrão 1000, teto 10000) é do
-  servidor; se excedido, a resposta é 422 sem leituras parciais, pedindo
-  intervalo menor.
+- `resolucao` aceita `auto` (padrão), `bruta` ou `agregada`. Em `auto`, a API
+  responde com dados brutos quando cabem e consulta médias quando excedem o teto
+  do servidor (`LIMITE_LEITURAS`, padrão 1000, teto 10000). Em `bruta`, um período
+  acima do limite recebe 422. Em `agregada`, a API usa médias mesmo em períodos curtos.
+- A resposta indica `resolucao: "bruta"` com `agregacao: null`, ou
+  `resolucao: "agregada"` com `agregacao: {"metodo":"media","janela_segundos":...}`.
+  Cada média agrupa por campo todas as leituras da sua janela, com timestamp no
+  início da janela e sem preencher lacunas. O InfluxDB conserva os pontos originais.
+  No histórico, a associação com fotos usa as leituras brutas mais próximas da captura.
 
 ### Formato escolhido: um registro por `campo/valor`
 
@@ -96,9 +101,11 @@ Exemplo com valores **fictícios**:
 - `valor: null` representa valor vazio na origem; nunca vira zero e nada é
   interpolado. Um campo sem nenhum registro aparece em `campos_ausentes`.
 - Período sem dados: 200 com `leituras: []`, `quantidade: 0`.
-- `unidades` só traz °C, %, Pa (e `null` para `rssi`, intensidade de sinal sem
-  unidade declarada) quando `UNIDADES_INFLUX_CONFIRMADAS=true`, depois de
-  confirmar com o professor. Até lá, `null` e `unidades_confirmadas: false`.
+- A fonte configurada como `simulada` com esquema `leitura_sensor` usa °C, % e Pa
+  por padrão. No MQTT, Celsius é representado como `C`. Para a fonte remota,
+  defina `UNIDADES_INFLUX_CONFIRMADAS=true` apenas após confirmar essas unidades.
+- No painel, a opção **A cada 5 s** atualiza a janela móvel dos atalhos recentes.
+  Datas preenchidas manualmente fixam o intervalo.
 
 ### Erros
 

@@ -219,6 +219,23 @@ class TestHistoricoIntegrado(BaseRotas):
         self.assertEqual(correspondencia["leituras"]["temperature"]["diferenca_segundos"], -120.0)
         self.assertEqual(correspondencia["campos_sem_correspondencia"], ["humidity"])
 
+    def test_historico_agregado_ainda_usa_vizinhas_brutas_para_correlacionar(self):
+        self.painel.fotos_periodo = ([item(capturada=AGORA)], False, [], False)
+        media = {"instante": "2026-11-20T11:59:00Z", "campo": "temperature", "valor": 20.0, "marcadores": {}}
+        exata = {**media, "instante": "2026-11-20T12:00:00.250Z", "valor": 23.5}
+        with patch("auth_service.rotas_painel.ConfiguracaoLeitura.ambiente",
+                   return_value=ConfiguracaoLeitura("https://influx.exemplo", "org", "bucket", "medicao", "t" * 32,
+                                                    campos=("temperature",))), \
+             patch("auth_service.rotas_painel.ClienteInfluxLeitura.consultar_serie", return_value=([media], 60)), \
+             patch("auth_service.rotas_painel.ClienteInfluxLeitura.consultar_vizinhas", return_value=[exata]) as vizinhas:
+            corpo = self.cliente.get("/api/historico-integrado", headers=self.cabecalho(self.cliente_humano),
+                                     params={"inicio": "2026-11-20T00:00:00Z", "fim": "2026-11-21T00:00:00Z"}).json()
+        vizinhas.assert_called_once()
+        self.assertEqual(corpo["sensores"]["consulta"]["agregacao"]["janela_segundos"], 60)
+        self.assertEqual(corpo["sensores"]["consulta"]["leituras"], [media])
+        leitura = corpo["correspondencias"][0]["leituras"]["temperature"]
+        self.assertEqual((leitura["valor"], leitura["diferenca_segundos"]), (23.5, 0.25))
+
     def test_falha_da_origem_nao_derruba_historico(self):
         with patch("auth_service.rotas_painel.ConfiguracaoLeitura.ambiente", side_effect=FalhaConsulta("origem_indisponivel", 503)):
             corpo = self.cliente.get("/api/historico-integrado", headers=self.cabecalho(self.cliente_humano),

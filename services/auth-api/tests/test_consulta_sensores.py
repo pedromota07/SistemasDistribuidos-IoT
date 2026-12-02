@@ -137,11 +137,23 @@ class TestConsultaSensores(unittest.TestCase):
     def test_limite_excedido_e_falha_parcial_nao_publicam_leituras(self):
         from dataclasses import replace
         self.leitor.configuracao = replace(self.leitor.configuracao, limite=4)
-        resposta = self.consultar(params=self.parametros, headers=self.cabecalho())
+        resposta = self.consultar(params={**self.parametros, "resolucao": "bruta"}, headers=self.cabecalho())
         self.assertEqual(resposta.status_code, 422)
         self.assertNotIn("leituras", resposta.json())
         self.abrir.side_effect = lambda *args, **kwargs: RespostaSimulada(b'\n,error,reference\n,privado,1')
         self.assertEqual(self.consultar(params=self.parametros, headers=self.cabecalho()).status_code, 502)
+
+    def test_auto_recorre_a_agregacao_e_declara_a_janela(self):
+        from dataclasses import replace
+        from json import loads
+        self.leitor.configuracao = replace(self.leitor.configuracao, limite=4)
+        self.abrir.side_effect = [RespostaSimulada(), RespostaSimulada(b"\n".join(DADOS.splitlines()[:5]))]
+        resposta = self.consultar(params=self.parametros, headers=self.cabecalho())
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.json()["resolucao"], "agregada")
+        self.assertEqual(resposta.json()["agregacao"], {"metodo": "media", "janela_segundos": 86400})
+        self.assertIn("aggregateWindow(every: 86400s", loads(self.abrir.call_args.args[0].data)["query"])
+        self.assertEqual(self.abrir.call_count, 2)
 
     def test_unidades_so_declaradas_com_confirmacao(self):
         from dataclasses import replace

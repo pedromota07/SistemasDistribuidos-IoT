@@ -1,9 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
 import { ErroApi, definirToken, interpretarErro, registrarExpiracao, requisitar } from "../src/api/cliente";
 import { validarArquivo } from "../src/componentes/EnvioFotografias";
+import { intervaloComDados } from "../src/componentes/GraficoSerie";
 import { gerarCsv, seriesPorCampo } from "../src/paginas/Sensores";
 import { formatarHorarioCivil, localParaRfc3339 } from "../src/util/datas";
 import { dimensoesOrientadas, lerOrientacaoExif, orientarCaixa } from "../src/util/orientacao";
+
+describe("enquadramento dos gráficos", () => {
+  const inicio = Date.parse("2026-12-01T00:00:00Z");
+  const dia = 86400_000;
+  const periodo = { inicio, fim: inicio + 4 * dia };
+  const ponto = (deslocamento: number) => ({ instante: new Date(inicio + deslocamento).toISOString(), valor: 24 });
+
+  it("recorta somente a escala quando as últimas séries ocupam parte do período", () => {
+    const primeiro = 4 * dia - 60_000;
+    const ultimo = 4 * dia - 15_000;
+    expect(intervaloComDados([[ponto(ultimo)], [ponto(primeiro)]], periodo))
+      .toEqual({ inicio: inicio + primeiro - 15_000, fim: periodo.fim });
+  });
+
+  it("mantém uma margem para ponto isolado e conserva o período com cobertura ampla", () => {
+    expect(intervaloComDados([[ponto(0)]], periodo)).toEqual({ inicio, fim: inicio + 15_000 });
+    expect(intervaloComDados([[ponto(1000), ponto(4 * dia - 1000)]], periodo)).toBeNull();
+    expect(intervaloComDados([[]], periodo)).toBeNull();
+  });
+});
 
 /** JPEG mínimo com APP1/EXIF contendo só a tag Orientation. */
 function jpegComOrientacao(valor: number, pequeno = true) {
@@ -99,6 +120,7 @@ describe("sensores e envio", () => {
     inicio: "2026-11-20T00:00:00Z", fim: "2026-11-21T00:00:00Z", quantidade: 3, limite: 1000,
     campos_consultados: ["temperature", "humidity"], campos_ausentes: ["humidity"],
     unidades: { temperature: "°C", humidity: "%" }, unidades_confirmadas: true, origem: "simulada" as const,
+    resolucao: "bruta" as const,
     identificador_requisicao: "x",
     leituras: [
       { instante: "2026-11-20T01:00:00Z", campo: "temperature", valor: 21.5, marcadores: { sensor_id: "s1" } },
@@ -115,6 +137,12 @@ describe("sensores e envio", () => {
     expect(csv[0]).toBe("instante_utc,campo,valor,unidade,marcadores");
     expect(csv[2]).toBe("2026-11-20T02:00:00Z,temperature,,°C,sensor_id=s1");
     expect(csv[3]).toContain('"sensor_id=s,1"');
+  });
+
+  it("identifica médias e a duração da janela no CSV agregado", () => {
+    const csv = gerarCsv({ ...resposta, resolucao: "agregada", agregacao: { metodo: "media", janela_segundos: 60 } });
+    expect(csv.split("\n")[0]).toBe("inicio_janela_utc,campo,media,unidade,janela_segundos,marcadores");
+    expect(csv).toContain("temperature,21.5,°C,60,");
   });
 
   it("recusa no cliente formatos e tamanhos que a API recusaria", () => {

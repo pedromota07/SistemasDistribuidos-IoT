@@ -75,12 +75,20 @@ export function useAnalise(fotoId: string, versao: string | null, inicioAcompanh
   });
 }
 
-export function useLeiturasSensores(inicio: string | null, fim: string | null, atualizarMs: number | false) {
+export function useLeiturasSensores(inicio: string, fim: string, atualizarMs: number | false,
+  horasRecentes: number | null, resolucao: "auto" | "bruta" | "agregada") {
   return useQuery({
-    queryKey: ["sensores", inicio, fim],
-    queryFn: () => requisitarJson<RespostaSensores>("/api/sensores/leituras", { parametros: { inicio, fim } }),
-    enabled: Boolean(inicio && fim),
-    refetchInterval: atualizarMs,
+    queryKey: ["sensores", inicio, fim, horasRecentes, resolucao],
+    queryFn: ({ signal }) => {
+      const agora = Date.now();
+      const intervalo = horasRecentes === null ? { inicio, fim } : {
+        inicio: new Date(agora - horasRecentes * 3600_000).toISOString(), fim: new Date(agora).toISOString(),
+      };
+      return requisitarJson<RespostaSensores>("/api/sensores/leituras", {
+        signal, parametros: { ...intervalo, resolucao: resolucao === "auto" ? undefined : resolucao },
+      });
+    },
+    refetchInterval: (consulta) => consulta.state.fetchStatus === "idle" ? atualizarMs : false,
     retry: (tentativas, erro) => !(erro instanceof ErroApi && [401, 403, 422, 503].includes(erro.estado)) && tentativas < 1,
   });
 }

@@ -231,6 +231,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgregacaoSensores */
+        AgregacaoSensores: {
+            /**
+             * Metodo
+             * @constant
+             */
+            metodo: "media";
+            /** Janela Segundos */
+            janela_segundos: number;
+        };
         /** AlteracaoUsuario */
         AlteracaoUsuario: {
             /** Ativo */
@@ -519,6 +529,13 @@ export interface components {
              * @enum {string}
              */
             origem: "remota" | "simulada";
+            /**
+             * Resolucao
+             * @default bruta
+             * @enum {string}
+             */
+            resolucao: "bruta" | "agregada";
+            agregacao?: components["schemas"]["AgregacaoSensores"] | null;
             /** Identificador Requisicao */
             identificador_requisicao: string;
         };
@@ -1012,6 +1029,7 @@ export interface operations {
             query: {
                 inicio: string;
                 fim: string;
+                resolucao?: "auto" | "bruta" | "agregada";
             };
             header?: never;
             path?: never;
