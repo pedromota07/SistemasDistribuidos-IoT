@@ -121,6 +121,23 @@ export function useLeiturasSensores(inicio: string, fim: string, atualizarMs: nu
   });
 }
 
+export function useMonitoramentoAmbiental(habilitado: boolean) {
+  return useQuery({
+    queryKey: ["sensores", "monitoramento-recente"],
+    queryFn: ({ signal }) => {
+      const agora = Date.now();
+      return requisitarJson<RespostaSensores>("/api/sensores/leituras", {
+        signal, parametros: { inicio: new Date(agora - 15 * 60_000).toISOString(),
+          fim: new Date(agora).toISOString(), resolucao: "bruta" },
+      });
+    },
+    enabled: habilitado,
+    refetchInterval: 5_000,
+    refetchIntervalInBackground: false,
+    retry: false,
+  });
+}
+
 export function useHistoricoIntegrado(inicio: string | null, fim: string | null, tolerancia: number) {
   return useQuery({
     queryKey: ["historico", inicio, fim, tolerancia],

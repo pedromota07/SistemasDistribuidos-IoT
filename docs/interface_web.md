@@ -220,3 +220,7 @@ O teste ponta a ponta cobre:
 - **Câmera pelo navegador:** o horário declarado vem do relógio do aparelho (sem a garantia de um EXIF); a foto do canvas é um JPEG novo, sem EXIF, na resolução entregue pelo `getUserMedia` (até 1920 × 1080 pedido). Para resolução máxima e EXIF, use o aplicativo de câmera e "Selecionar arquivos". Ver [relatório da Etapa 2](relatorio_etapa_2_captura.md).
 - **Worker:** não há sinal de vida dele no banco, então o estado operacional nunca o declara saudável.
 - **Origem remota:** a do professor continua pendente de credenciais.
+
+## Monitoramento ambiental
+
+A visão geral consulta leituras brutas dos últimos 15 minutos e atualiza a cada cinco segundos enquanto a aba estiver ativa, quando a origem estiver configurada. Os valores exibem o horário da medição, sem preencher lacunas. O alerta visual indica a última leitura de temperatura superior a 50 °C, apenas com unidade Celsius confirmada e dados brutos. Não é notificação em segundo plano nem alarme de segurança; médias não disparam alertas. A tela de sensores começa com atualização a cada cinco segundos e permite modo manual. A pressão em Pa é apresentada em hPa nos indicadores e gráficos; os dados originais e CSV permanecem inalterados. O histórico integrado usa miniaturas autenticadas e marcas de horário, sem duplicar os arquivos.
