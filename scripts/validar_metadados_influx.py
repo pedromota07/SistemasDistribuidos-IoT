@@ -48,6 +48,7 @@ def caminho(arquivo):
 
 
 def arquivo_privado(nome, conteudo):
+    DIRETORIO_LOCAL.mkdir(parents=True, exist_ok=True)
     destino = DIRETORIO_LOCAL / nome
     destino.write_text(conteudo, encoding="utf-8")
     return destino

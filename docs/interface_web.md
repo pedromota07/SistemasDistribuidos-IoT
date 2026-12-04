@@ -185,6 +185,8 @@ A interface rotula essa origem como "Simulada (InfluxDB local)".
 | Suíte `auth-api` (`python -B -m unittest discover -s tests -t tests`) | 135 testes (17 em `test_captura_navegador.py`: formato/fuso/plausibilidade do horário declarado, EXIF nunca substituído, contradição EXIF × declarado, idempotência, permissões, persistência), e incluindo `test_interface_web.py`: listagem e cursor, filtros e validação, usuários paginados só para administrador, resumo, estado (worker desconhecido, sem segredos), histórico com e sem origem, falha da origem, correlação (mais próxima, empate anterior, tolerância, nulos), fonte simulada (HTTP só para `influxdb`, mapeamento de tipos) |
 | `python -B scripts/validar_interface.py` | Ponta a ponta com Playwright (Chromium) em ambiente de prova: banco `teste_interface_<hex>`, prefixo `testes/<hex>/`, API e Nginx temporários em `127.0.0.1:8090` e worker real entre as fases. Os contêineres temporários são removidos ao final; banco e objetos de prova permanecem, como nas demais validações |
 
+Com `--sensores-reais`, a API de prova consulta o InfluxDB existente em modo somente leitura; são verificadas as três grandezas, unidades e correspondência temporal com a captura. O sincronizador escreve os metadados de prova em um InfluxDB efêmero, sem modificar as leituras existentes. A câmera Chromium é simulada; a apresentação exige validação adicional com câmera física no notebook anfitrião.
+
 O teste ponta a ponta cobre:
 
 - **Segurança e autorização:**
@@ -206,7 +208,7 @@ O teste ponta a ponta cobre:
   - foto com Orientation 6 com `viewBox` igual ao canvas girado;
   - horário de captura com fuso.
 - **Telas de consulta:**
-  - histórico com a foto e sensores "não configurados";
+  - histórico com a foto e sensores não configurados ou leituras do InfluxDB, conforme o modo;
   - galeria por captura;
   - estado operacional sanitizado.
 - **Gráfico:** renderizado com uma resposta no formato do contrato. É a única rota interceptada, e só nesse teste.
