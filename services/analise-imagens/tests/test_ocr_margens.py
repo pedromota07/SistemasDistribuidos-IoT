@@ -1,8 +1,12 @@
+import importlib.util
 import unittest
 from unittest.mock import Mock, patch
 from PIL import Image
 from analise_imagens.configuracao import ocr_glifos_ampliado, perfil_deteccao, PERFIL_VASOS_V4
 from analise_imagens.reconhecimento_texto import ReconhecedorTesseract, ResultadoOcr, CandidataGlifos
+
+
+OPENCV = importlib.util.find_spec('cv2') is not None and importlib.util.find_spec('numpy') is not None
 
 
 class TestOcrMargens(unittest.TestCase):
@@ -13,6 +17,7 @@ class TestOcrMargens(unittest.TestCase):
             self.assertTrue(ocr_glifos_ampliado(versao))
             self.assertIs(perfil_deteccao(versao), PERFIL_VASOS_V4)
 
+    @unittest.skipUnless(OPENCV, "OpenCV ausente neste interpretador (presente na imagem do worker)")
     def test_recupera_glifo_e_remapeia_coordenadas(self):
         im = Image.new("RGB", (100, 100), "white")
         candidato = CandidataGlifos((30, 35, 70, 80), 1, im)
@@ -32,6 +37,7 @@ class TestOcrMargens(unittest.TestCase):
             self.assertEqual(ocr.reconhecer_cena(Image.new("RGB", (100,100))).texto, "CASA")
             recuperar.assert_not_called()
 
+    @unittest.skipUnless(OPENCV, "OpenCV ausente neste interpretador (presente na imagem do worker)")
     def test_falha_de_ocr_nao_vira_texto(self):
         im = Image.new("RGB", (100,100))
         candidato = CandidataGlifos((30,35,70,80), 1, im)
@@ -39,6 +45,7 @@ class TestOcrMargens(unittest.TestCase):
         ocr.reconhecer_caractere = Mock(return_value=None)
         self.assertEqual(ocr.recuperar_caractere(im), ResultadoOcr("erro", None))
 
+    @unittest.skipUnless(OPENCV, "OpenCV ausente neste interpretador (presente na imagem do worker)")
     def test_controle_liso_sem_texto(self):
         ocr = ReconhecedorTesseract("por+eng", 20, recuperar_glifos=True)
         self.assertEqual(ocr.recuperar_caractere(Image.new("RGB", (1280,720), (217,217,217))),
