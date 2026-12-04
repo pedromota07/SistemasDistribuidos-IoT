@@ -274,6 +274,18 @@ class TestFonteSimulada(unittest.TestCase):
         with self.assertRaises(FalhaConsulta):
             ConfiguracaoLeitura("http://outro-host:8086", *argumentos[1:], origem="simulada")
 
+    def test_origem_remota_por_tailnet_com_esquema_leitura_sensor(self):
+        # InfluxDB do colaborador B: HTTPS obrigatório (TLS verificado), mesmo esquema do ingestor.
+        remota = ConfiguracaoLeitura("https://maquina-b.exemplo.ts.net", "org", "sensores", "leitura_sensor", "t" * 32,
+                                     esquema="leitura_sensor")
+        self.assertEqual((remota.origem, remota.esquema), ("remota", "leitura_sensor"))
+        consulta = construir_consulta(remota, IntervaloConsulta(0, 10))
+        self.assertIn('r._measurement == "leitura_sensor"', consulta)
+        self.assertIn('if r.tipo == "temperatura" then "temperature"', consulta)
+        for url in ("http://maquina-b.exemplo.ts.net", "http://influxdb:8086", "https://maquina-b.exemplo.ts.net/api"):
+            with self.subTest(url=url), self.assertRaises(FalhaConsulta):
+                ConfiguracaoLeitura(url, "org", "sensores", "leitura_sensor", "t" * 32, esquema="leitura_sensor")
+
 
 class TestVersoesDisponiveis(unittest.TestCase):
     def test_montar_analise_inclui_versoes(self):
