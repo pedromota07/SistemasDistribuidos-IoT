@@ -26,6 +26,28 @@ function Conteudo({ dados }: { dados: Dados }) {
   const rotulo = rotuloSincronizacao(sincronizacao.estado, sincronizacao.erro_codigo, aguardando);
   return (
     <div className="flex flex-col gap-3">
+      {!horario.utilizavel ? (
+        <p className="text-sm text-slate-600">{MOTIVO_HORARIO[horario.motivo ?? ""] ?? "Sem horário de captura utilizável."} Não é possível associar as leituras ambientais.</p>
+      ) : associacao ? (
+        <div className="grid gap-2">
+          {GRANDEZAS.map(({ chave, nome }) => {
+            const item = associacao.grandezas[chave];
+            const encontrada = item.estado === "correspondencia_encontrada";
+            return <div key={chave} className="rounded-lg border border-slate-200 px-3 py-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-1">
+                <span className="text-sm font-medium">{nome}</span>
+                <span className="font-semibold tabular-nums">{encontrada ? valorComUnidade(item) : "Sem leitura"}</span>
+              </div>
+              {encontrada && <p className="mt-1 text-xs text-slate-500">{formatarInstante(item.instante_leitura)}
+                {item.diferenca_segundos !== undefined && " · " + formatarDiferenca(item.diferenca_segundos)}</p>}
+            </div>;
+          })}
+        </div>
+      ) : <Aviso tom="neutro" titulo={aguardando ? "Aguardando leituras" : "Associação ainda não calculada"} />}
+      {sincronizacao.erro_codigo && sincronizacao.estado !== "sincronizado" && <Aviso tom="atencao" titulo={rotulo.texto} />}
+      <details className="text-xs text-slate-600">
+        <summary className="cursor-pointer">Detalhes técnicos</summary>
+        <div className="mt-2">
       <ListaDefinicao itens={[
         ["Sincronização", <span className="flex flex-wrap items-center gap-2"><Selo rotulo={rotulo} />
           {sincronizacao.erro_codigo && sincronizacao.estado !== "sincronizado" && (
@@ -40,38 +62,14 @@ function Conteudo({ dados }: { dados: Dados }) {
           : <span className="text-slate-600">{MOTIVO_HORARIO[horario.motivo ?? ""] ?? "Sem horário de captura utilizável."}</span>],
         ["Tolerância", `±${politica.tolerancia_segundos} s · leitura bruta mais próxima por grandeza`],
       ]} />
-      {associacao ? (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[34rem] text-left text-sm">
-            <thead className="text-xs text-slate-500">
-              <tr><th className="py-1.5 font-medium">Grandeza</th><th className="font-medium">Valor</th><th className="font-medium">Sensor</th>
-                <th className="font-medium">Leitura</th><th className="font-medium">Diferença</th><th className="font-medium">Estado</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {GRANDEZAS.map(({ chave, nome }) => {
-                const item = associacao.grandezas[chave];
-                const encontrada = item.estado === "correspondencia_encontrada";
-                return (
-                  <tr key={chave}>
-                    <td className="py-1.5 font-medium text-slate-800">{nome}</td>
-                    <td className="tabular-nums">{encontrada ? valorComUnidade(item) : "—"}</td>
-                    <td className="font-mono text-xs">{encontrada ? item.sensor_id ?? "—" : "—"}</td>
-                    <td className="text-xs">{encontrada ? formatarInstante(item.instante_leitura) : "—"}</td>
-                    <td className="text-xs">{encontrada && item.diferenca_segundos !== undefined ? formatarDiferenca(item.diferenca_segundos) : "—"}</td>
-                    <td><Selo rotulo={ESTADO_GRANDEZA[item.estado]} /></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <p className="mt-2 text-xs text-slate-500">
-            Valores copiados das leituras originais do InfluxDB ({associacao.origem_leituras ?? "sem consulta"}); versão {associacao.versao_politica}.
-          </p>
+          {associacao && <ul className="mt-2 space-y-1">
+            {GRANDEZAS.map(({ chave, nome }) => {
+              const item = associacao.grandezas[chave];
+              return <li key={chave}>{nome}: {ESTADO_GRANDEZA[item.estado]?.texto}{item.sensor_id ? " · " + item.sensor_id : ""}</li>;
+            })}
+          </ul>}
         </div>
-      ) : (
-        <Aviso tom="neutro" titulo={aguardando && sincronizacao.proxima_execucao
-          ? `Associação calculada após ${formatarInstante(sincronizacao.proxima_execucao)}` : "Associação ainda não calculada"} />
-      )}
+      </details>
     </div>
   );
 }

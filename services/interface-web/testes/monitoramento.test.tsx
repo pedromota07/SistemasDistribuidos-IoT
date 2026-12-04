@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { RespostaSensores } from "../src/api/tipos";
 import { AlertaTemperatura } from "../src/componentes/MonitoramentoAmbiental";
-import { alertaTemperatura, ultimaLeitura, valorAmbiental } from "../src/util/monitoramento";
+import { alertaTemperatura, camposParaExibicao, ultimaLeitura, valorAmbiental } from "../src/util/monitoramento";
 
 function resposta(valor: number, extra: Partial<RespostaSensores> = {}): RespostaSensores {
   return {
@@ -13,7 +13,7 @@ function resposta(valor: number, extra: Partial<RespostaSensores> = {}): Respost
     ],
     quantidade: 2, limite: 1000, campos_consultados: ["temperature"], campos_ausentes: [],
     unidades: { temperature: "°C" }, unidades_confirmadas: true, origem: "simulada",
-    identificador_requisicao: "teste", ...extra,
+    identificador_requisicao: "teste", resolucao: "bruta", agregacao: null, ...extra,
   };
 }
 
@@ -35,6 +35,10 @@ describe("monitoramento ambiental", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("51 °C");
     expect(screen.getByRole("alert")).toHaveTextContent("50 °C");
     expect(screen.getByRole("alert")).toHaveTextContent("Dados simulados");
+  });
+  it("não exibe cartão de RSSI ausente", () => {
+    expect(camposParaExibicao(resposta(23, { campos_consultados: ["temperature", "humidity", "pressure", "rssi"], campos_ausentes: ["rssi"] }))).toEqual(["temperature", "humidity", "pressure"]);
+    expect(camposParaExibicao(resposta(23, { campos_consultados: ["temperature", "rssi"], campos_ausentes: [] }))).toEqual(["temperature", "rssi"]);
   });
   it("pressão convertida apenas na apresentação", () => {
     expect(valorAmbiental("pressure", 101325, "Pa")).toEqual({ valor: 1013.25, unidade: "hPa" });

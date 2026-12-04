@@ -3,6 +3,10 @@ import type { LeituraSensor, RespostaSensores } from "../api/tipos";
 export const LIMITE_TEMPERATURA_C = 50;
 export const CAMPOS_AMBIENTAIS = ["temperature", "humidity", "pressure"] as const;
 
+export function camposParaExibicao(dados: RespostaSensores) {
+  return dados.campos_consultados.filter(campo => campo !== "rssi" || !dados.campos_ausentes.includes(campo));
+}
+
 export function ultimaLeitura(dados: RespostaSensores, campo: string): LeituraSensor | undefined {
   return dados.leituras.reduce<LeituraSensor | undefined>((ultima, atual) => {
     if (atual.campo !== campo || atual.valor === null || !Number.isFinite(atual.valor)

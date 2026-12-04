@@ -224,3 +224,16 @@ O teste ponta a ponta cobre:
 ## Monitoramento ambiental
 
 A visão geral consulta leituras brutas dos últimos 15 minutos e atualiza a cada cinco segundos enquanto a aba estiver ativa, quando a origem estiver configurada. Os valores exibem o horário da medição, sem preencher lacunas. O alerta visual indica a última leitura de temperatura superior a 50 °C, apenas com unidade Celsius confirmada e dados brutos. Não é notificação em segundo plano nem alarme de segurança; médias não disparam alertas. A tela de sensores começa com atualização a cada cinco segundos e permite modo manual. A pressão em Pa é apresentada em hPa nos indicadores e gráficos; os dados originais e CSV permanecem inalterados. O histórico integrado usa miniaturas autenticadas e marcas de horário, sem duplicar os arquivos.
+
+### Fonte de sensores da equipe
+
+Quando a API consulta por HTTPS o simulador no notebook responsável pelo InfluxDB, a origem continua sendo **simulada** (mesmo com transporte remoto). Após confirmar as tags de unidade `C`, `%` e `Pa` no bucket `sensores`, configure no ambiente da API e do sincronizador:
+
+```dotenv
+ORIGEM_INFLUX_LEITURA=simulada
+ESQUEMA_INFLUX_LEITURA=leitura_sensor
+CAMPOS_INFLUX_LEITURA=temperature,humidity,pressure
+UNIDADES_INFLUX_CONFIRMADAS=true
+```
+
+Preserve URL HTTPS, organização, bucket, medição, token de leitura e demais credenciais já configurados. Não aplique esta configuração a uma fonte real sem validar seu esquema e unidades. O cartão RSSI não é exibido quando o campo não tem dados. A ausência de horário de captura é apresentada como uma única mensagem, não como uma tabela de valores vazios. Os detalhes de proveniência, versão e sincronização continuam acessíveis. O upload de arquivo sem EXIF e sem declaração original não permite associação temporal; a captura pela interface registra o horário automaticamente. Não usar horário de envio como captura.

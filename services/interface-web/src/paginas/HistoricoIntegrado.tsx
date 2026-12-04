@@ -6,6 +6,7 @@ import { Aviso, Cabecalho, Carregando, FalhaConsulta, Rotulo, Secao, Selecao, Se
 import { CartaoSerie } from "../componentes/GraficoSerie";
 import { MiniaturaProtegida } from "../componentes/ImagemProtegida";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
+import { camposParaExibicao } from "../util/monitoramento";
 import { seriesPorCampo } from "./Sensores";
 import { formatarDiferenca, formatarInstante, localParaRfc3339, periodoRecente } from "../util/datas";
 import { CAMPO_SENSOR, CONFIABILIDADE_HORARIO, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo, rotuloSincronizacao } from "../util/rotulos";
@@ -59,7 +60,7 @@ export function HistoricoIntegrado() {
   }), [dados]);
   const sincronizacao = dados?.sincronizacao;
   const correspondencias = useMemo(() => new Map((dados?.correspondencias ?? []).map((item) => [item.foto_id, item])), [dados]);
-  const campos = dados?.sensores.consulta?.campos_consultados ?? [];
+  const campos = dados?.sensores.consulta ? camposParaExibicao(dados.sensores.consulta) : [];
   const unidades = dados?.sensores.consulta?.unidades ?? {};
 
   return (
@@ -180,7 +181,7 @@ export function HistoricoIntegrado() {
               </>
             )}
           </Secao>
-          <p className="font-mono text-xs text-slate-400">req {dados.identificador_requisicao}</p>
+          <details className="text-xs text-slate-500"><summary>Detalhes da consulta</summary>Requisição: {dados.identificador_requisicao}</details>
         </div>
       )}
     </>
