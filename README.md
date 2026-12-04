@@ -11,7 +11,7 @@ Backend de monitoramento agrícola que recebe fotografias originais, processa im
 
 ## Arquitetura
 
-A **FastAPI** usa o **PostgreSQL** para contas, metadados e fila de análise, e o **SeaweedFS** para os arquivos. Um worker Python lê a fila, processa as fotos com **YOLOv8s** e **Tesseract** e grava os resultados no PostgreSQL. No laboratório de telemetria, o **Mosquitto** entrega os eventos ao ingestor, que persiste as leituras no **InfluxDB** local. O ambiente é gerenciado com **Docker Compose**. [Arquitetura](docs/arquitetura_alvo.md) · [Diagramas do projeto](docs/diagramas.md).
+A **FastAPI** usa o **PostgreSQL** para contas, metadados e fila de análise, e o **SeaweedFS** para os arquivos. Um worker Python lê a fila, processa as fotos com **YOLOv8s** e **Tesseract** e grava os resultados no PostgreSQL. No laboratório de telemetria, o simulador grava diretamente no **InfluxDB** local; a API consulta com credencial somente de leitura. O bucket de metadados fotográficos é separado. O ambiente é gerenciado com **Docker Compose**. [Arquitetura](docs/arquitetura_alvo.md) · [Diagramas do projeto](docs/diagramas.md).
 
 ## Executar localmente
 
@@ -27,6 +27,17 @@ docker compose --profile infra-v2 up -d --build --no-deps --wait auth-api
 Abra o [Swagger local](http://127.0.0.1:8000/docs). No banco novo, execute `python -B scripts/criar_administrador.py` para criar a primeira conta. Envie as credenciais em `POST /autenticacao/entrar` e informe o `access_token` em **Authorize**.
 
 Para testar upload e análise, prepare o bucket de desenvolvimento e inicie o worker. Para atualizar uma instalação com dados, siga o procedimento de backup e implantação. [Armazenamento e worker](docs/operacao_armazenamento.md) · [Guia do ambiente da equipe](docs/guia_publicacao_deploy_equipe.md).
+
+Para iniciar apenas os sensores simulados:
+
+```powershell
+docker compose up -d --wait influxdb
+python -B scripts/configurar_escrita_sensores.py
+docker compose up -d --build --no-deps sensor-simulator
+python -B scripts/test_sensor_e2e.py
+```
+
+O MQTT e o ingestor ficam no perfil opcional `mqtt-legado`, fora da telemetria padrão. [Simulador](services/sensor-simulator/README.md).
 
 ## API e documentação
 

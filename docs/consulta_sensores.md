@@ -41,7 +41,7 @@ Tokens OAuth2 de serviço (`tipo=servico`) são recusados com 401 nesta rota.
 | `services/auth-api/tests/dados/leituras.csv` | Fixture sintética de CSV anotado com duas tabelas e nulo |
 | `infra/validation/test_integracao_usuarios.py` | Teste ponta a ponta: login real no PostgreSQL isolado → rota → adaptador → fonte HTTP local |
 
-O escritor do laboratório (`services/sensor-ingestor`) roda separadamente do
+O simulador do laboratório (`services/sensor-simulator`) escreve diretamente no InfluxDB e roda separadamente do
 leitor. A rota fica na API existente para evitar outro contêiner
 apenas para uma consulta; o prefixo `/api/sensores` separa recursos de negócio
 das rotas de conta (`/autenticacao`, `/usuarios`).
@@ -102,7 +102,7 @@ Exemplo com valores **fictícios**:
   interpolado. Um campo sem nenhum registro aparece em `campos_ausentes`.
 - Período sem dados: 200 com `leituras: []`, `quantidade: 0`.
 - A fonte configurada como `simulada` com esquema `leitura_sensor` usa °C, % e Pa
-  por padrão. No MQTT, Celsius é representado como `C`. Para a fonte remota,
+  por padrão. A tag de Celsius é `C`; o gráfico apresenta pressão em hPa quando a origem informa Pa. API e CSV preservam a unidade original. Para a fonte remota,
   defina `UNIDADES_INFLUX_CONFIRMADAS=true` apenas após confirmar essas unidades.
 - No painel, a opção **A cada 5 s** atualiza a janela móvel dos atalhos recentes.
   Datas preenchidas manualmente fixam o intervalo.
@@ -179,9 +179,10 @@ measurement/tags/fields e responde a consultas por intervalo de forma eficiente,
 o que combina com sensores amostrados periodicamente. No projeto há dois papéis
 separados:
 
-- **Ingestor local (escritor)**: `services/sensor-ingestor` recebe MQTT do
-  simulador e grava no InfluxDB **local** de laboratório com o token
-  administrativo local. Serve para estudar ingestão.
+- **Simulador local (escritor)**: `services/sensor-simulator` grava as três
+  grandezas em lote no InfluxDB local com token somente de escrita no bucket
+  `sensores`. O contrato e o line protocol permanecem compatíveis; o ingestor
+  MQTT fica no perfil opcional `mqtt-legado`.
 - **Leitor externo**: `cliente_influxdb.py` apenas **consulta** o InfluxDB do
   professor, com token read-only próprio. Não escreve, não cria nem apaga nada.
 

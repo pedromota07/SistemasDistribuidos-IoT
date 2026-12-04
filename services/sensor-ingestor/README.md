@@ -1,4 +1,6 @@
-# Ingestão de leituras MQTT no InfluxDB
+# Ingestão de leituras MQTT no InfluxDB (legado)
+
+O fluxo padrão é a escrita direta pelo simulador. Este serviço é opcional, para produtores MQTT externos.
 
 O serviço `sensor-ingestor` recebe mensagens JSON de `sensores/+/leituras` (MQTT QoS 1), valida o contrato e grava no bucket `sensores` do InfluxDB OSS 2.x, utilizando o timestamp UTC recebido do produtor.
 
@@ -31,17 +33,17 @@ A fila local possui limite de 256 mensagens. Se esse limite for atingido, o proc
 Na raiz do projeto:
 
 ```powershell
-docker compose up -d --build sensor-ingestor
+docker compose up -d --wait influxdb
+python -B scripts/configurar_escrita_sensores.py
+docker compose --profile mqtt-legado up -d --build sensor-ingestor
 docker compose logs -f sensor-ingestor
 python -m unittest discover -s tests -v
-python -u scripts/test_ingestion_e2e.py
-python -u scripts/test_ingestion_e2e.py --outage
 ```
 
-O teste integrado publica eventos MQTT exclusivos, consulta o ponto armazenado, valida o UUID e o timestamp original, verifica retransmissão e mensagem inválida, e limpa apenas os seus registros. O teste `--outage` **interrompe temporariamente o InfluxDB** e depois o reinicia sem apagar volumes, para testar uma escrita pendente.
+O teste integrado antigo de MQTT está mantido como histórico, não faz parte da validação do fluxo direto. Não executar testes de interrupção em instalação compartilhada.
 
 ## Segurança
 
-A execução local utiliza temporariamente `INFLUXDB_ADMIN_TOKEN`, obtido de `.env` e transmitido ao container como `INFLUXDB_TOKEN`. **Não é apropriado para produção**: o serviço deve utilizar um token dedicado com permissão mínima de escrita no bucket `sensores` antes de qualquer exposição em rede. Não versionar tokens, chaves ou `.env`. O broker MQTT ainda aceita conexões anônimas somente no ambiente local.
+A execução opcional usa o mesmo token dedicado de escrita no bucket `sensores`, transmitido como `INFLUXDB_TOKEN`. O token administrativo não é entregue ao produtor nem ao ingestor. Não versionar tokens, chaves ou `.env`. O broker MQTT ainda aceita conexões anônimas somente no ambiente local.
 
 A comunicação utiliza a rede privada `sd-net`; o consumidor não publica portas no host. A [API autenticada de consulta de sensores](../../docs/consulta_sensores.md) é um serviço separado, com credenciais de leitura para a origem configurada.

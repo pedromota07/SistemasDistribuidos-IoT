@@ -14,7 +14,11 @@ flowchart LR
     A -->|Consulta somente leitura; fonte pendente| I[(InfluxDB do professor)]
     CAM[Produtor de câmera] -->|S3 privado| S
     CAM -->|Evento MQTT QoS 1| M[Mosquitto]
-    SP[Sensor simulado] --> M --> ING[Ingestor] --> IL[(InfluxDB local)]
+    SP[Sensor simulado] -->|HTTP write; token restrito| IL[(InfluxDB local: sensores)]
+    A -->|Leitura autenticada| IL
+    P -->|Fila de associação| SY[Sincronizador de metadados]
+    SY -->|Consulta somente leitura| IL
+    SY -->|Referências e horários; tokens próprios| IM[(InfluxDB: fotografias_metadados)]
 ```
 
 ## Fronteiras
@@ -29,7 +33,9 @@ flowchart LR
 
 **Câmera:** captura JPEG/PNG sintético ou via arquivo, grava no SeaweedFS e publica o evento MQTT. O evento ainda não vira linha em `app.fotografias`; seu ciclo é separado da API administrativa.
 
-**Sensores:** o laboratório local com Mosquitto/InfluxDB é independente da futura fonte do professor. Nunca apontar o ingestor para a VPS do professor.
+**Sensores:** o simulador escreve em lote diretamente no bucket local `sensores`, com token restrito à escrita. MQTT e ingestor são opcionais para compatibilidade; a API utiliza uma credencial de leitura separada. Nunca gravar dados simulados no InfluxDB do professor.
+
+**Metadados de fotografias:** o sincronizador consulta sensores, persiste a associação no PostgreSQL e replica suas referências para o bucket `fotografias_metadados`, usando tokens distintos de leitura e escrita. Os arquivos permanecem no SeaweedFS, e os resultados completos da análise permanecem no PostgreSQL.
 
 ## Segurança e limites
 
@@ -39,4 +45,4 @@ flowchart LR
 - Sem alta disponibilidade: implantação Docker de host único não substitui backup.
 - Acesso remoto do grupo exige configuração e autorização; um pull não altera dados, buckets ou processos Docker.
 - OCR condicionado à detecção do YOLO na configuração do professor (`OCR_SEM_DETECCAO=0`).
-- A consulta integrada por período, a interface final e o proxy reverso ainda são futuras.
+- A interface e a consulta integrada por período usam a API; o proxy reverso encaminha as requisições autenticadas.

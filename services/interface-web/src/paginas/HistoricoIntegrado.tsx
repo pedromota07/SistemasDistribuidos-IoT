@@ -4,6 +4,7 @@ import { useHistoricoIntegrado } from "../api/consultas";
 import type { HistoricoIntegrado as Dados } from "../api/tipos";
 import { Aviso, Cabecalho, Carregando, FalhaConsulta, Rotulo, Secao, Selecao, Selo, Vazio } from "../componentes/base";
 import { CartaoSerie } from "../componentes/GraficoSerie";
+import { MiniaturaProtegida } from "../componentes/ImagemProtegida";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
 import { seriesPorCampo } from "./Sensores";
 import { formatarDiferenca, formatarInstante, localParaRfc3339, periodoRecente } from "../util/datas";
@@ -118,7 +119,13 @@ export function HistoricoIntegrado() {
                       const correspondencia = correspondencias.get(foto.foto_id);
                       return (
                         <tr key={foto.foto_id} className="align-top">
-                          <td className="py-1.5"><Link to={`/fotografias/${foto.foto_id}`} className="font-mono text-xs text-destaque underline">{foto.foto_id.slice(0, 8)}</Link></td>
+                          <td className="py-1.5">
+                            <Link to={`/fotografias/${foto.foto_id}`} className="block w-24 font-mono text-xs text-destaque underline">
+                              <MiniaturaProtegida fotoId={foto.foto_id} descricao={`Fotografia ${foto.foto_id.slice(0, 8)}`}
+                                armazenada={foto.estado_armazenamento === "armazenado"} />
+                              {foto.foto_id.slice(0, 8)}
+                            </Link>
+                          </td>
                           <td className="py-1.5 text-xs">
                             <span className="flex flex-col gap-1">
                               {formatarInstante(instanteCaptura(foto))}

@@ -38,7 +38,7 @@ class SensorConfig:
 
 
 class SensorSimulado:
-    """Substituir ler_sensor() por uma leitura real sem mudar o produtor MQTT."""
+    """Substituir ler_sensor() por uma leitura real sem mudar o contrato de eventos."""
 
     def __init__(self, config: SensorConfig, *, clock=None, rng=None, periodo=120, fase=0.0):
         self.config = config

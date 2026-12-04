@@ -15,6 +15,7 @@ x-fotografias-protegidas: &fotografias_protegidas
 
 services:
   mosquitto:
+    profiles: [mqtt-legado, camera]
     image: eclipse-mosquitto:2
     ports:
       - "127.0.0.1:1883:1883"
@@ -33,13 +34,14 @@ services:
 
   sensor-simulator:
     build:
-      context: ./services/sensor-simulator
+      context: .
+      dockerfile: services/sensor-simulator/Dockerfile
     depends_on:
-      mosquitto:
+      influxdb:
         condition: service_healthy
     environment:
-      MQTT_HOST: mosquitto
-      MQTT_PORT: 1883
+      INFLUXDB_ORG: ${INFLUXDB_ORG:?Configure INFLUXDB_ORG}
+      INFLUXDB_SENSOR_WRITE_TOKEN: ${INFLUXDB_SENSOR_WRITE_TOKEN:-}
       SENSOR_ID: ${SENSOR_ID:-sensor-01}
       SENSOR_TYPE: ${SENSOR_TYPE:-}
       SENSOR_UNIT: ${SENSOR_UNIT:-}
@@ -88,6 +90,7 @@ services:
       - infra-v2-net
 
   sensor-ingestor:
+    profiles: [mqtt-legado]
     build:
       context: ./services/sensor-ingestor
     depends_on:
@@ -101,7 +104,7 @@ services:
       INFLUXDB_URL: http://influxdb:8086
       INFLUXDB_ORG: ${INFLUXDB_ORG:?Configure INFLUXDB_ORG}
       INFLUXDB_BUCKET: sensores
-      INFLUXDB_TOKEN: ${INFLUXDB_ADMIN_TOKEN:?Configure INFLUXDB_ADMIN_TOKEN}
+      INFLUXDB_TOKEN: ${INFLUXDB_SENSOR_WRITE_TOKEN:-}
     restart: unless-stopped
     networks:
       - sd-net

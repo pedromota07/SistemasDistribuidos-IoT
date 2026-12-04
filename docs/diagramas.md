@@ -4,11 +4,27 @@
 
 ![Diagrama de estados da tarefa de análise de imagem](../images/v2_Tarefa_de_análise_de_imagem_DE.png)
 
-## Processamento de mensagens no ingestor
+## Fluxo de sensores vigente
+
+```mermaid
+sequenceDiagram
+    participant S as Simulador
+    participant I as InfluxDB (sensores)
+    participant A as API
+    participant P as Painel
+    S->>I: POST /api/v2/write (3 leituras por ciclo)
+    I-->>S: HTTP 204
+    P->>A: Consulta autenticada por período
+    A->>I: Consulta Flux somente leitura
+    I-->>A: Leituras
+    A-->>P: JSON
+```
+
+## Processamento de mensagens no ingestor (legado)
 
 ![Diagrama de estados do processamento de uma mensagem no ingestor](../images/DE_Processamento_de_uma_mensagem_no_sensor_ingestor.png)
 
-## Ingestão de leituras de sensores
+## Ingestão de leituras de sensores por MQTT (legado)
 
 ![Diagrama de sequência da ingestão de leituras por MQTT e InfluxDB](../images/DS_Ingestão_de_leituras_do_sensor_(MQTT_InfluxDB).png)
 
