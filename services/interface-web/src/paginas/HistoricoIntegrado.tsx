@@ -98,7 +98,7 @@ export function HistoricoIntegrado() {
 
           <Secao titulo={`Fotografias e leituras ambientais (${dados.fotografias.length}${dados.fotografias_truncadas ? "+" : ""})`}>
             {dados.fotografias.length === 0 ? (
-              <Vazio titulo="Nenhuma fotografia capturada no período" detalhe="Entram fotos com EXIF de data e fuso e, se a política permitir, com horário declarado pelo navegador." />
+              <Vazio titulo="Nenhuma fotografia capturada no período"  />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-sm">
@@ -118,8 +118,7 @@ export function HistoricoIntegrado() {
                             <Link to={`/fotografias/${foto.foto_id}`} className="block w-24 font-mono text-xs text-destaque underline">
                               <MiniaturaProtegida fotoId={foto.foto_id} descricao={`Fotografia ${foto.foto_id.slice(0, 8)}`}
                                 armazenada={foto.estado_armazenamento === "armazenado"} />
-                              {foto.foto_id.slice(0, 8)}
-                            </Link>
+                              </Link>
                             <div><Selo rotulo={ESTADO_ANALISE[foto.estado_analise]} /></div>
                           </td>
                           <td className="py-1.5 text-xs">

@@ -19,7 +19,7 @@ function MetadadosFotografia({ foto, orientacao }: { foto: Fotografia; orientaca
     <ListaDefinicao itens={[
       ["Identificador", <span className="font-mono text-xs">{foto.foto_id}</span>],
       ...(foto.fonte_horario === "navegador_declarado" ? [
-        ["Captura (declarada pelo navegador)", <span title="Relógio do aparelho no instante do quadro; sem a proveniência de um EXIF">
+        ["Horário do dispositivo", <span title="Relógio do aparelho no instante do quadro; sem a proveniência de um EXIF">
           {formatarInstanteNoDeslocamento(foto.captura_declarada_utc, foto.offset_captura_declarada)}</span>],
         ["Captura (UTC)", formatarInstante(foto.captura_declarada_utc)],
       ] as [string, ReactNode][] : [
@@ -143,11 +143,9 @@ export function DetalheFotografia() {
                 {resultado && (
                   <>
                   <ListaDefinicao itens={[
-                    ["OCR", <span className="flex flex-wrap items-center gap-1"><Selo rotulo={ESTADO_OCR[resultado.estado_ocr]} /> {resultado.versao_tesseract && <span className="text-xs text-slate-500">{resultado.versao_tesseract} ({resultado.idiomas_ocr})</span>}</span>],
+                    ["OCR", <Selo rotulo={ESTADO_OCR[resultado.estado_ocr]} />],
                     ...(resultado.motivo_ocr ? [["Motivo", MOTIVO_OCR[resultado.motivo_ocr] ?? resultado.motivo_ocr] as [string, string]] : []),
                     ["Texto na imagem", resultado.texto_ocr ? <span className="whitespace-pre-wrap font-mono text-xs">{resultado.texto_ocr}</span> : "—"],
-                    ["Duração", `${resultado.duracao_ms} ms`],
-                    ["Concluída em", formatarInstante(resultado.concluido_em)],
                   ]} />
                   <details className="mt-3 text-sm">
                     <summary className="cursor-pointer">Modelo e configuração</summary>
@@ -155,6 +153,9 @@ export function DetalheFotografia() {
                     ["Configuração", <code>{analise.data?.versao_pipeline}</code>],
                     ["Modelo", <span className="font-mono text-xs">{resultado.modelo} · limiar mínimo {resultado.limiar_confianca} · {resultado.tamanho_inferencia} px</span>],
                     ["Classes de interesse", resultado.classes_interesse.join(", ")],
+                    ["OCR", resultado.versao_tesseract ? `${resultado.versao_tesseract} (${resultado.idiomas_ocr})` : "—"],
+                    ["Duração", `${resultado.duracao_ms} ms`],
+                    ["Concluída em", formatarInstante(resultado.concluido_em)],
                     ]} />
                   </details>
                   </>
@@ -178,13 +179,11 @@ export function DetalheFotografia() {
                           <span className="flex items-center gap-2 font-medium">
                             <span aria-hidden className="inline-block h-3 w-3 rounded-sm" style={{ background: corDeteccao(deteccao.indice) }} />
                             #{deteccao.indice} {deteccao.categoria ? NOMES_CATEGORIAS[deteccao.categoria] : deteccao.classe}
-                            {deteccao.categoria && <small> · {deteccao.classe}</small>}
+
                           </span>
-                          <span className="tabular-nums text-xs text-slate-600" title="Escore de confiança do modelo, não acurácia garantida">escore {deteccao.confianca.toFixed(4)}</span>
+                          <span className="tabular-nums text-xs text-slate-600" title="Escore de confiança do modelo, não acurácia garantida">{new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 }).format(deteccao.confianca)}</span>
                         </span>
-                        <span className="font-mono text-[11px] text-slate-500">
-                          x {deteccao.caixa.x_min.toFixed(0)}–{deteccao.caixa.x_max.toFixed(0)} · y {deteccao.caixa.y_min.toFixed(0)}–{deteccao.caixa.y_max.toFixed(0)} px
-                        </span>
+
                         <span className="flex flex-wrap items-center gap-1 text-xs">
                           <Selo rotulo={ESTADO_OCR[deteccao.estado_ocr]} />
                           {deteccao.texto_ocr && <span className="font-mono">{deteccao.texto_ocr}</span>}
@@ -211,7 +210,7 @@ export function DetalheFotografia() {
               <div className="mt-2"><MetadadosFotografia foto={dadosFoto} orientacao={arquivo.data?.orientacao} /></div>
             </details>
             {linkHistorico ? (
-              <Link to={linkHistorico} className="mt-3 inline-block text-sm text-destaque underline">Sensores em ±3 h da captura</Link>
+              <Link to={linkHistorico} className="mt-3 inline-block text-sm text-destaque underline">Ver histórico ambiental</Link>
             ) : null}
           </Secao>
         </div>

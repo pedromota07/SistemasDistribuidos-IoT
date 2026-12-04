@@ -25,7 +25,7 @@ export function MonitoramentoAmbiental({ habilitado }: { habilitado: boolean }) 
   return <Secao titulo="Monitoramento ambiental" className="mb-4" acoes={
     <Link to="/sensores" className="text-sm text-destaque underline">Ver gráficos</Link>
   }>
-    <p className="mb-3 text-xs text-slate-600">Últimas leituras dos últimos 15 minutos · atualização a cada 5 s com a aba ativa.</p>
+
     {consulta.isPending && <Carregando texto="Consultando sensores." />}
     {consulta.isError && <FalhaConsulta erro={consulta.error} />}
     {dados && !consulta.isError && <>
@@ -41,7 +41,7 @@ export function MonitoramentoAmbiental({ habilitado }: { habilitado: boolean }) 
       </div>
       <div className="mt-3"><AlertaTemperatura dados={dados} /></div>
       {!dados.quantidade && <Vazio titulo="Sem dados ambientais recentes" />}
-      {!dados.unidades_confirmadas && <p className="mt-2 text-xs text-slate-600">Unidades não confirmadas: alerta de temperatura indisponível.</p>}
+      {!dados.unidades_confirmadas && <details className="mt-2 text-xs text-slate-600"><summary>Alerta indisponível</summary>Confirme as unidades na configuração do InfluxDB.</details>}
     </>}
   </Secao>;
 }

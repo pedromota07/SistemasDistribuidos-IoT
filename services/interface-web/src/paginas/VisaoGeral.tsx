@@ -3,7 +3,7 @@ import { MonitoramentoAmbiental } from "../componentes/MonitoramentoAmbiental";
 import { useResumoPainel } from "../api/consultas";
 import { Cabecalho, Carregando, FalhaConsulta, Metrica, Secao, Selo, Vazio } from "../componentes/base";
 import { formatarInstante, formatarRelativo } from "../util/datas";
-import { ESTADO_ANALISE, ESTADO_ARMAZENAMENTO, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo, rotuloVersao } from "../util/rotulos";
+import { ESTADO_ANALISE, ESTADO_ARMAZENAMENTO, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo } from "../util/rotulos";
 
 export function VisaoGeral() {
   const resumo = useResumoPainel();
@@ -41,7 +41,7 @@ export function VisaoGeral() {
             </tbody>
           </table>
         </Secao>
-        <Secao titulo="Horário de captura">
+        <Secao titulo="Horários das fotografias">
           <table className="w-full text-sm">
             <tbody className="divide-y divide-slate-100">
               {Object.entries(fotos.por_fonte_horario).map(([fonte, quantidade]) => (
@@ -49,7 +49,7 @@ export function VisaoGeral() {
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-xs text-slate-500">Horários EXIF com fuso e horários declarados pelo navegador, quando permitidos pela política, podem entrar na correlação.</p>
+
         </Secao>
         <Secao titulo="Sensores">
           {dados.sensores.origem_configurada ? (
@@ -70,15 +70,15 @@ export function VisaoGeral() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm">
               <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
-                <tr><th className="pb-2 font-medium">Fotografia</th><th className="pb-2 font-medium">Versão</th><th className="pb-2 font-medium">Estado</th><th className="pb-2 font-medium">Tentativas</th><th className="pb-2 font-medium">Última atualização</th></tr>
+                <tr><th className="pb-2 font-medium">Fotografia</th><th className="pb-2 font-medium">Estado</th><th className="pb-2 font-medium">Última atualização</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {dados.ultimas_tarefas.map((tarefa) => (
                   <tr key={`${tarefa.foto_id}-${tarefa.versao_pipeline}`}>
                     <td className="py-1.5"><Link className="font-mono text-xs text-destaque underline" to={`/fotografias/${tarefa.foto_id}`}>{tarefa.foto_id.slice(0, 8)}</Link></td>
-                    <td className="py-1.5 font-mono text-xs">{rotuloVersao(tarefa.versao_pipeline)}</td>
+
                     <td className="py-1.5"><Selo rotulo={ESTADO_ANALISE[tarefa.estado]} titulo={descreverCodigo(tarefa.erro_codigo) ?? undefined} /></td>
-                    <td className="py-1.5 tabular-nums">{tarefa.tentativas}</td>
+
                     <td className="py-1.5 text-xs text-slate-600">{formatarInstante(tarefa.atualizado_em)}</td>
                   </tr>
                 ))}
