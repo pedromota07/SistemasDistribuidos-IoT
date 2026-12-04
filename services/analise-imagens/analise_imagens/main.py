@@ -16,7 +16,7 @@ import sys
 from uuid import UUID
 
 from analise_imagens.configuracao import (
-    ConfiguracaoInvalida, ConfiguracaoWorker, conferir_segredos, credencial_leitura, senha_banco,
+    ConfiguracaoInvalida, ConfiguracaoWorker, conferir_segredos, credencial_leitura, senha_banco, ocr_glifos_ampliado,
 )
 from analise_imagens.deteccao_objetos import DetectorYolo
 from analise_imagens.falhas import FalhaAnalise
@@ -26,7 +26,8 @@ from analise_imagens.reconhecimento_texto import ReconhecedorTesseract
 
 def preparar_processador(configuracao):
     reconhecedor = ReconhecedorTesseract(configuracao.idiomas_ocr, configuracao.tempo_limite_ocr,
-                                         limiar_confianca=configuracao.limiar_confianca_ocr).verificar()
+                                         limiar_confianca=configuracao.limiar_confianca_ocr,
+                                         recuperar_glifos=ocr_glifos_ampliado(configuracao.versao_pipeline)).verificar()
     detector = DetectorYolo(configuracao).carregar()
     return ProcessadorImagens(detector, reconhecedor, configuracao.maximo_regioes_ocr,
                               ocr_sem_deteccao=configuracao.ocr_sem_deteccao), reconhecedor
@@ -60,7 +61,8 @@ def ocr_direto(configuracao, arquivos):
     """Prova isolada do OCR (sem YOLO): mesmo reconhecimento de cena, orientado pelo EXIF, do worker."""
     from PIL import Image, ImageOps
     reconhecedor = ReconhecedorTesseract(configuracao.idiomas_ocr, configuracao.tempo_limite_ocr,
-                                         limiar_confianca=configuracao.limiar_confianca_ocr).verificar()
+                                         limiar_confianca=configuracao.limiar_confianca_ocr,
+                                         recuperar_glifos=ocr_glifos_ampliado(configuracao.versao_pipeline)).verificar()
     saida = {"versao_tesseract": reconhecedor.versao, "idiomas_ocr": configuracao.idiomas_ocr, "imagens": []}
     for caminho in arquivos:
         with Image.open(caminho) as imagem:
