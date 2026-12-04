@@ -6,10 +6,10 @@ import { Aviso, Cabecalho, Carregando, FalhaConsulta, Rotulo, Secao, Selecao, Se
 import { CartaoSerie } from "../componentes/GraficoSerie";
 import { MiniaturaProtegida } from "../componentes/ImagemProtegida";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
-import { camposParaExibicao } from "../util/monitoramento";
+import { camposParaExibicao, formatarValorAmbiental } from "../util/monitoramento";
 import { seriesPorCampo } from "./Sensores";
 import { formatarDiferenca, formatarInstante, localParaRfc3339, periodoRecente } from "../util/datas";
-import { CAMPO_SENSOR, CONFIABILIDADE_HORARIO, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo, rotuloSincronizacao } from "../util/rotulos";
+import { CAMPO_SENSOR, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo, rotuloSincronizacao } from "../util/rotulos";
 import type { ItemFotografia } from "../api/tipos";
 
 // Instante usado na correlação: EXIF com fuso ou, identificado, o declarado pelo navegador.
@@ -23,9 +23,7 @@ function EstadoSensores({ sensores }: { sensores: Dados["sensores"] }) {
   if (sensores.estado === "disponivel") {
     return <div className="text-sm">
       <span>Origem: <b>{ORIGEM_SENSORES[sensores.origem ?? ""] ?? sensores.origem}</b></span>
-      {sensores.consulta?.agregacao && <p className="mt-1 text-xs text-slate-600">
-        Gráficos com médias por janela de {sensores.consulta.agregacao.janela_segundos} s. A tabela usa leituras brutas.
-      </p>}
+      {sensores.consulta?.agregacao && <details className="mt-1 text-xs text-slate-600"><summary>Detalhes da série</summary>Médias por janela de {sensores.consulta.agregacao.janela_segundos} s. A tabela usa leituras brutas.</details>}
     </div>;
   }
   return (
@@ -66,9 +64,7 @@ export function HistoricoIntegrado() {
   return (
     <>
       <Cabecalho titulo="Histórico integrado"
-        descricao={dados?.politica_horario?.correlacionar_horario_navegador
-          ? "Sensores e fotografias no mesmo período. A correlação usa o horário EXIF com fuso e o declarado pelo navegador, identificado."
-          : "Sensores e fotografias no mesmo período. A correlação usa somente o horário de captura EXIF com fuso."} />
+        descricao="Sensores e fotografias no mesmo período." />
       <Secao className="mb-4">
         <div className="flex flex-wrap items-end gap-4">
           <SeletorPeriodo inicial={inicial} aoAplicar={definirPeriodo} />
@@ -78,9 +74,7 @@ export function HistoricoIntegrado() {
             </Selecao>
           </Rotulo>
         </div>
-        <p className="mt-2 text-xs text-slate-500">
-          Regra: para cada foto e campo, a leitura de menor diferença absoluta dentro da tolerância; em empate, a leitura anterior. Sem interpolação.
-        </p>
+        <details className="mt-2 text-xs text-slate-500"><summary>Critério de associação</summary>Leitura mais próxima dentro da tolerância; em empate, a anterior. Sem interpolação.</details>
       </Secao>
 
       {consulta.isPending && <Carregando />}
@@ -102,7 +96,7 @@ export function HistoricoIntegrado() {
             </div>
           ))}
 
-          <Secao titulo={`Fotografias com horário de captura utilizável (${dados.fotografias.length}${dados.fotografias_truncadas ? "+" : ""})`}>
+          <Secao titulo={`Fotografias e leituras ambientais (${dados.fotografias.length}${dados.fotografias_truncadas ? "+" : ""})`}>
             {dados.fotografias.length === 0 ? (
               <Vazio titulo="Nenhuma fotografia capturada no período" detalhe="Entram fotos com EXIF de data e fuso e, se a política permitir, com horário declarado pelo navegador." />
             ) : (
@@ -129,8 +123,8 @@ export function HistoricoIntegrado() {
                           </td>
                           <td className="py-1.5 text-xs">
                             <span className="flex flex-col gap-1">
-                              {formatarInstante(instanteCaptura(foto))}
-                              {foto.fonte_horario === "navegador_declarado" && <Selo rotulo={CONFIABILIDADE_HORARIO.declarado_navegador} />}
+                              <time title={foto.fonte_horario === "navegador_declarado" ? "Horário do dispositivo na captura" : "Horário da captura"}>{formatarInstante(instanteCaptura(foto))}</time>
+
                             </span>
                           </td>
                           {campos.map((campo) => {
@@ -139,10 +133,10 @@ export function HistoricoIntegrado() {
                               <td key={campo} className="py-1.5 text-xs">
                                 {leitura ? (
                                   <span className="flex flex-col">
-                                    <span className="tabular-nums font-medium">{leitura.valor}{unidades[campo] ? ` ${unidades[campo]}` : ""}</span>
+                                    <span className="tabular-nums font-medium">{formatarValorAmbiental(campo, leitura.valor, unidades[campo] ?? null)}</span>
                                     <span className="text-slate-500">{formatarDiferenca(leitura.diferenca_segundos)}</span>
                                   </span>
-                                ) : <span className="text-slate-500">Sem leitura na tolerância</span>}
+                                ) : <span className="text-slate-500">Sem leitura</span>}
                               </td>
                             );
                           })}
@@ -161,7 +155,7 @@ export function HistoricoIntegrado() {
             )}
           </Secao>
 
-          <Secao titulo={`Enviadas no período sem horário de captura confiável (${dados.fotografias_sem_horario_confiavel.length}${dados.fotografias_sem_horario_truncadas ? "+" : ""})`}>
+          <Secao titulo={`Enviadas no período sem horário de captura (${dados.fotografias_sem_horario_confiavel.length}${dados.fotografias_sem_horario_truncadas ? "+" : ""})`}>
             {dados.fotografias_sem_horario_confiavel.length === 0 ? (
               <Vazio titulo="Nenhuma" />
             ) : (

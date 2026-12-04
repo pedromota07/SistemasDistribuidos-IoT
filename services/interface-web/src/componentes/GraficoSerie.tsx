@@ -5,6 +5,7 @@ import { DataZoomComponent, GridComponent, MarkLineComponent, TooltipComponent }
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { formatarInstante } from "../util/datas";
+import { valorAmbiental } from "../util/monitoramento";
 import { Vazio } from "./base";
 
 echarts.use([LineChart, DataZoomComponent, GridComponent, TooltipComponent, MarkLineComponent, CanvasRenderer]);
@@ -137,14 +138,14 @@ function GraficoSerie({ titulo, unidade, pontos, intervalo, janelaSegundos, marc
         splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
       },
       series: [{
-        name: titulo, type: "line", showSymbol: pontos.length <= 90, symbolSize: 5, symbol: "circle",
+        name: titulo, type: "line", showSymbol: true, symbolSize: pontos.length <= 90 ? 5 : 2, symbol: "circle",
         connectNulls: false, smooth: false, lineStyle: { width: 2, color: cor }, itemStyle: { color: cor },
         areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
           { offset: 0, color: `${cor}25` }, { offset: 1, color: `${cor}04` },
         ]) },
         data: pontosComLacunas(pontos, janelaSegundos),
         markLine: {
-          symbol: "none", silent: true, label: { formatter: "{b}", fontSize: 10, color: "#7c2d12" },
+          symbol: "none", silent: true, label: { show: false },
           lineStyle: { color: "#c2410c", type: "dashed" },
           data: marcas.map(({ rotulo, instante }) => ({ name: rotulo, xAxis: Date.parse(instante) })),
         },
@@ -156,10 +157,8 @@ function GraficoSerie({ titulo, unidade, pontos, intervalo, janelaSegundos, marc
 }
 
 export function serieParaExibicao(campo: string, unidade: string | null, pontos: PontoSerie[]) {
-  if (campo === "pressure" && unidade === "Pa") {
-    return { unidade: "hPa", pontos: pontos.map(ponto => ({ ...ponto, valor: ponto.valor / 100 })) };
-  }
-  return { unidade, pontos };
+  const exibicao = valorAmbiental(campo, 0, unidade);
+  return { unidade: exibicao.unidade, pontos: campo === "pressure" && unidade === "Pa" ? pontos.map(ponto => ({ ...ponto, valor: valorAmbiental(campo, ponto.valor, unidade).valor })) : pontos };
 }
 
 export function CartaoSerie({ campo, titulo, unidade: unidadeOrigem, pontos: pontosOrigem, intervalo, janelaSegundos, marcas,

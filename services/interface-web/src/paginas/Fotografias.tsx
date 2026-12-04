@@ -27,7 +27,7 @@ function CartaoFotografia({ foto }: { foto: ItemFotografia }) {
             : foto.captura_declarada_utc ? (
               <span title="Horário informado pelo relógio do aparelho no momento da captura">
                 {formatarInstanteNoDeslocamento(foto.captura_declarada_utc, foto.offset_captura_declarada)}
-                <span className="text-slate-500"> · navegador</span>
+
               </span>
             )
             : <span className="text-slate-500">{FONTE_HORARIO[foto.fonte_horario]?.texto}</span>}

@@ -27,3 +27,9 @@ export function valorAmbiental(campo: string, valor: number, unidade: string | n
     ? { valor: valor / 100, unidade: "hPa" }
     : { valor, unidade: unidade === "C" ? "°C" : unidade };
 }
+
+export function formatarValorAmbiental(campo: string, valor: number | null | undefined, unidade: string | null) {
+  if (valor == null || !Number.isFinite(valor)) return "—";
+  const exibicao = valorAmbiental(campo, valor, unidade);
+  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(exibicao.valor) + (exibicao.unidade ? ` ${exibicao.unidade}` : "");
+}

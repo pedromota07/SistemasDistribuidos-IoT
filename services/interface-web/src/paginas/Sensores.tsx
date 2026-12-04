@@ -5,10 +5,10 @@ import { useLeiturasSensores } from "../api/consultas";
 import type { LeituraSensor, RespostaSensores } from "../api/tipos";
 import { Aviso, Botao, Cabecalho, Carregando, FalhaConsulta, Secao, Selecao, Vazio } from "../componentes/base";
 import { CartaoSerie, intervaloComDados, type PontoSerie } from "../componentes/GraficoSerie";
-import { camposParaExibicao } from "../util/monitoramento";
+import { camposParaExibicao, formatarValorAmbiental } from "../util/monitoramento";
 import { AlertaTemperatura } from "../componentes/MonitoramentoAmbiental";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
-import { formatarInstante, formatarRelativo, localParaRfc3339, periodoRecente } from "../util/datas";
+import { formatarInstante, localParaRfc3339, periodoRecente } from "../util/datas";
 import { CAMPO_SENSOR, ORIGEM_SENSORES, descreverCodigo } from "../util/rotulos";
 
 const TAMANHO_PAGINA_TABELA = 50;
@@ -119,11 +119,7 @@ export function Sensores() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-slate-700">
               <span className="font-semibold">{ORIGEM_SENSORES[dados.origem ?? "remota"] ?? dados.origem}</span>
-              <span className="rounded-full bg-slate-200/80 px-2.5 py-1 text-xs font-medium">
-                {dados.agregacao ? `Médias por janela de ${dados.agregacao.janela_segundos} s` : "Leituras brutas"}
-              </span>
 
-              <span className="text-xs text-slate-600">Consultado {formatarRelativo(new Date(consulta.dataUpdatedAt).toISOString())}</span>
             </div>
             {intervalo.foco && <div className="flex flex-wrap items-center gap-2">
               {!periodoInteiro && <span className="text-xs text-slate-600">Zoom nas leituras disponíveis</span>}
@@ -168,7 +164,7 @@ export function Sensores() {
                       <tr key={`${leitura.instante}-${leitura.campo}-${indice}`}>
                         <td className="py-1 text-xs" title={leitura.instante}>{formatarInstante(leitura.instante)}</td>
                         <td className="py-1">{CAMPO_SENSOR[leitura.campo] ?? leitura.campo}</td>
-                        <td className="py-1 text-right tabular-nums">{leitura.valor ?? "—"}{leitura.valor !== null && dados.unidades[leitura.campo] ? ` ${dados.unidades[leitura.campo]}` : ""}</td>
+                        <td className="py-1 text-right tabular-nums">{formatarValorAmbiental(leitura.campo, leitura.valor, dados.unidades[leitura.campo] ?? null)}</td>
                         <td className="py-1 pl-4 font-mono text-xs text-slate-500">{textoMarcadores(leitura.marcadores)}</td>
                       </tr>
                     ))}
@@ -191,6 +187,8 @@ export function Sensores() {
             <summary className="w-fit cursor-pointer font-medium">Detalhes da consulta</summary>
             {!dados.unidades_confirmadas && <p>Unidades não confirmadas; alerta indisponível.</p>}
             <p className="mt-1 break-words">Período UTC {dados.inicio} → {dados.fim}</p>
+            <p>Origem dos dados: {dados.origem === "simulada" ? "simulador" : "fonte remota"}</p>
+            <p>{dados.agregacao ? `Médias por janela de ${dados.agregacao.janela_segundos} s` : "Leituras brutas"}</p>
             <p>{dados.quantidade} pontos · limite {dados.limite} · req {dados.identificador_requisicao.slice(0, 8)}</p>
           </details>
         </>

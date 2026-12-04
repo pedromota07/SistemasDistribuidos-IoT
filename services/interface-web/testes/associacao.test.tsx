@@ -58,8 +58,8 @@ afterEach(() => vi.unstubAllGlobals());
 describe("associação ambiental na fotografia", () => {
   it("mostra leituras associadas com valor, unidade da leitura, sensor, instante e diferença", async () => {
     const chamadas = montar(dados());
-    expect(await screen.findByText("23,47 C")).toBeInTheDocument();
-    expect(screen.getByText("59,64 (unidade não informada)")).toBeInTheDocument();
+    expect(await screen.findByText("23,47 °C")).toBeInTheDocument();
+    expect(screen.getByText("59,64")).toBeInTheDocument();
     expect(screen.getByText("Sem leitura")).toBeInTheDocument();
     expect(screen.getByText("Detalhes técnicos")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -102,7 +102,7 @@ describe("associação ambiental na fotografia", () => {
     expect((await screen.findAllByText("InfluxDB de metadados indisponível")).length).toBeGreaterThan(0);
     expect(screen.getByText("InfluxDB indisponível")).toBeInTheDocument();
     expect(screen.getByText("Próxima tentativa")).toBeInTheDocument();
-    expect(screen.getByText("23,47 C")).toBeInTheDocument();
+    expect(screen.getByText("23,47 °C")).toBeInTheDocument();
   });
 
   it("não consulta enquanto a foto não está armazenada", () => {

@@ -1,5 +1,6 @@
 import { useAssociacaoAmbiental } from "../api/consultas";
 import type { AssociacaoAmbiental as Dados, GrandezaAssociada } from "../api/tipos";
+import { formatarValorAmbiental } from "../util/monitoramento";
 import { formatarDiferenca, formatarInstante } from "../util/datas";
 import {
   CONFIABILIDADE_HORARIO, ESTADO_GRANDEZA, MOTIVO_HORARIO, VERIFICACAO_INFLUX, descreverCodigo, rotuloSincronizacao,
@@ -12,12 +13,8 @@ const GRANDEZAS: { chave: "temperatura" | "umidade" | "pressao"; nome: string }[
   { chave: "pressao", nome: "Pressão" },
 ];
 
-const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
-
-// Unidade exatamente como a tag da leitura no InfluxDB; sem tag, nenhuma unidade é presumida.
-function valorComUnidade(item: GrandezaAssociada) {
-  if (item.valor === undefined || item.valor === null) return "—";
-  return item.unidade ? `${numero.format(item.valor)} ${item.unidade}` : `${numero.format(item.valor)} (unidade não informada)`;
+function valorComUnidade(item: GrandezaAssociada, chave: string) {
+  return formatarValorAmbiental(chave === "pressao" ? "pressure" : chave, item.valor, item.unidade ?? null);
 }
 
 function Conteudo({ dados }: { dados: Dados }) {
@@ -36,7 +33,7 @@ function Conteudo({ dados }: { dados: Dados }) {
             return <div key={chave} className="rounded-lg border border-slate-200 px-3 py-2">
               <div className="flex flex-wrap items-baseline justify-between gap-1">
                 <span className="text-sm font-medium">{nome}</span>
-                <span className="font-semibold tabular-nums">{encontrada ? valorComUnidade(item) : "Sem leitura"}</span>
+                <span className="font-semibold tabular-nums">{encontrada ? valorComUnidade(item, chave) : "Sem leitura"}</span>
               </div>
               {encontrada && <p className="mt-1 text-xs text-slate-500">{formatarInstante(item.instante_leitura)}
                 {item.diferenca_segundos !== undefined && " · " + formatarDiferenca(item.diferenca_segundos)}</p>}

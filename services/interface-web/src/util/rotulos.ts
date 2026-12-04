@@ -37,7 +37,7 @@ export const FONTE_HORARIO: Record<string, RotuloEstado> = {
   ausente: { texto: "Sem horário de captura", tom: "neutro" },
   invalido: { texto: "EXIF inválido", tom: "erro" },
   // Relógio do aparelho, sem a proveniência de um EXIF: não é tratado como captura verificada.
-  navegador_declarado: { texto: "Declarado pelo navegador", tom: "atencao" },
+  navegador_declarado: { texto: "Relógio do dispositivo", tom: "neutro" },
 };
 
 // Etapa 3: associação ambiental persistida.
@@ -49,7 +49,7 @@ export const ESTADO_GRANDEZA: Record<string, RotuloEstado> = {
 
 export const CONFIABILIDADE_HORARIO: Record<string, RotuloEstado> = {
   exif_com_fuso: { texto: "EXIF com fuso", tom: "sucesso" },
-  declarado_navegador: { texto: "Declarado pelo navegador", tom: "atencao" },
+  declarado_navegador: { texto: "Relógio do dispositivo", tom: "neutro" },
 };
 
 export const MOTIVO_HORARIO: Record<string, string> = {
@@ -114,8 +114,8 @@ export const CAMPO_SENSOR: Record<string, string> = {
 };
 
 export const ORIGEM_SENSORES: Record<string, string> = {
-  remota: "Remota (InfluxDB do laboratório)",
-  simulada: "Simulada (InfluxDB local)",
+  remota: "InfluxDB",
+  simulada: "InfluxDB",
 };
 
 export const CODIGO_FALHA: Record<string, string> = {

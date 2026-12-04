@@ -461,7 +461,8 @@ describe("galeria atualizada entre aparelhos", () => {
     expect(cartoes[1]).toHaveTextContent("Concluída");
     expect(cartoes[1]).toHaveTextContent("2 detecções");
     expect(cartoes[0]).toHaveTextContent("Aguardando processamento");
-    expect(within(screen.getByRole("main")).getAllByText(/· navegador/)).toHaveLength(2);
+    expect(within(screen.getByRole("main")).queryByText(/· navegador/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getAllByTitle("Horário informado pelo relógio do aparelho no momento da captura")).toHaveLength(2);
   });
 
   it("retornar à aba consulta a galeria novamente", async () => {
