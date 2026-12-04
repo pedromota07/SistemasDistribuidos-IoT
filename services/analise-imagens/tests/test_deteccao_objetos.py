@@ -108,3 +108,18 @@ class TestDetectorYolo(unittest.TestCase):
         with self.assertRaises(FalhaTransitoria) as contexto:
             detector.detectar(self.imagem)
         self.assertNotIn("detalhe", str(contexto.exception))
+
+
+class TestVocabularioVasosV4(unittest.TestCase):
+    """v4: o modelo conhece 7 classes; só as do vaso viram detecção (as demais absorvem distratores)."""
+    NOMES_V4 = {0: "flower pot", 1: "plant pot", 2: "planter", 3: "vase", 4: "cup", 5: "mug", 6: "bowl"}
+
+    def test_distratores_do_vocabulario_sao_descartados(self):
+        caixas = [[10, 10, 50, 50], [60, 60, 90, 90], [5, 5, 30, 30], [20, 20, 70, 70]]
+        deteccoes = converter_caixas(self.NOMES_V4, caixas, [0.9, 0.8, 0.07, 0.6], [4, 0, 2, 3], 100, 100, 0.05,
+                                     ("flower pot", "plant pot", "planter"))
+        self.assertEqual([(d.classe, d.confianca) for d in deteccoes], [("flower pot", 0.8), ("planter", 0.07)])
+
+    def test_limiar_baixo_do_perfil_ainda_corta_abaixo_dele(self):
+        deteccoes = converter_caixas(self.NOMES_V4, [[1, 1, 9, 9]], [0.049], [0], 10, 10, 0.05, ("flower pot",))
+        self.assertEqual(deteccoes, [])

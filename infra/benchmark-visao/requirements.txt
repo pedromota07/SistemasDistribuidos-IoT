@@ -1,0 +1,6 @@
+# Ambiente ISOLADO de benchmark da Etapa 4 — não é o worker de produção.
+# torch/torchvision CPU vêm antes, do índice oficial CPU do PyTorch (mesma versão do worker).
+ultralytics==8.4.226
+numpy==2.2.6
+Pillow==12.0.0
+psutil==7.1.3

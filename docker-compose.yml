@@ -438,9 +438,10 @@ services:
       ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
       BUCKET_FOTOGRAFIAS: ${BUCKET_FOTOGRAFIAS:-fotos-dev}
       VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
-      LIMIAR_CONFIANCA_YOLO: ${LIMIAR_CONFIANCA_YOLO:-0.35}
+      # Vazios: valem o limiar e as classes do perfil da versão (v3: 0,35 e cup,vase,potted plant).
+      LIMIAR_CONFIANCA_YOLO: ${LIMIAR_CONFIANCA_YOLO:-}
       TAMANHO_INFERENCIA_YOLO: ${TAMANHO_INFERENCIA_YOLO:-640}
-      CLASSES_INTERESSE: ${CLASSES_INTERESSE:-cup,vase,potted plant}
+      CLASSES_INTERESSE: ${CLASSES_INTERESSE:-}
       IDIOMAS_OCR: ${IDIOMAS_OCR:-por+eng}
       TEMPO_LIMITE_OCR_SEGUNDOS: ${TEMPO_LIMITE_OCR_SEGUNDOS:-20}
       LIMIAR_CONFIANCA_OCR: ${LIMIAR_CONFIANCA_OCR:-60}

@@ -203,6 +203,30 @@ inexistente; 422 para UUID ou versão malformada. A rota apenas lê o banco.
 | `yolov8s-coco-tesseract-v3` | Histórico com glifos grandes e texto localizado atribuído à região. O ID sozinho é ambíguo quanto ao modo de OCR |
 | `yolov8s-coco-tesseract-v3-ocr-det` | `OCR_SEM_DETECCAO=0`. OCR condicionado à detecção de `cup`, `vase` ou `potted plant` |
 | `yolov8s-coco-tesseract-v3-ocr-sempre` | `OCR_SEM_DETECCAO=1`. OCR da imagem inteira mesmo sem detecção relevante |
+| `yoloworld-s-vasos-tesseract-v4-ocr-det` / `-ocr-sempre` | YOLO-World v2-s com vocabulário de vasos fixado no build (`yolo-vasos-v4.pt`); classes `flower pot`, `plant pot`, `planter`; limiar padrão 0,05. OCR igual à v3 |
+
+### v4: detector de vasos (Etapa 4)
+
+O COCO não tem a classe "vaso de planta": na v3, vasos pintados sem planta só eram encontrados como
+`cup`, a mesma classe que dispara em canecas e xícaras. A v4 troca só o detector:
+
+- Peso oficial `yolov8s-worldv2.pt` (SHA-256 conferido) recebe, no estágio `vocabulario` do Dockerfile,
+  os embeddings CLIP dos prompts `flower pot`, `plant pot`, `planter`, `vase`, `cup`, `mug`, `bowl`
+  ([ferramentas/fixar_vocabulario.py](../services/analise-imagens/ferramentas/fixar_vocabulario.py)).
+  A gravação é determinística e o SHA do resultado é fixado no Dockerfile e no perfil do worker.
+- A imagem final não contém CLIP nem git; o worker continua sem internet.
+- `vase`, `cup`, `mug` e `bowl` existem no modelo só para absorver objetos parecidos: não são
+  classes de interesse e nunca são persistidas.
+- `LIMIAR_CONFIANCA_YOLO` e `CLASSES_INTERESSE` vazios valem o perfil da versão; com
+  `OCR_SEM_DETECCAO=0` as classes precisam ser as do perfil.
+
+Avaliação (Etapa 4, protocolo em [infra/benchmark-visao](../infra/benchmark-visao)): no teste do
+Open Images V7 (300 imagens, usado uma vez), F1 de presença 0,91 contra 0,70 da v3 e AP50 da caixa
+do vaso 0,38 contra 0,14; nas fotos do acervo, vaso encontrado em 14 de 18 contra 12 de 18. Carga
+≈ 1,4 s, mediana ≈ 350 ms por imagem e pico ≈ 0,8 GiB com 2 CPUs.
+
+Para voltar à v3 basta `VERSAO_PIPELINE_ANALISE=yolov8s-coco-tesseract-v3`: os dois pesos estão na
+imagem. Resultados de uma versão nunca são apagados nem reescritos pela outra.
 
 O Compose repassa a mesma versão base e o mesmo modo de OCR à API e ao worker. Eles acrescentam
 o sufixo do modo à base ou validam o sufixo informado explicitamente. Se mudar outros parâmetros

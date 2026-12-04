@@ -38,7 +38,10 @@ Use o código HTTP para orientar a interface. `401` indica sessão inválida ou 
 - Originais guardados no SeaweedFS, relacionados ao PostgreSQL. No bucket protegido, a API salva `bucket` + `VersionId` + SHA-256, evitando entregar a versão mais recente incorreta.
 - Tarefas YOLO/Tesseract são criadas na confirmação do upload e processadas assincronamente. O worker não possui credenciais S3 de escrita.
 - Modos de OCR distintos: `yolov8s-coco-tesseract-v3-ocr-det` (executa após detecção relevante) e `yolov8s-coco-tesseract-v3-ocr-sempre`; histórico não é modificado.
-- `OCR_SEM_DETECCAO=0` para a avaliação do professor.
+- `OCR_SEM_DETECCAO=0` (OCR condicionado à detecção) para a avaliação do professor.
+- Versão ativa desde 03/12/2026: `yoloworld-s-vasos-tesseract-v4-ocr-det`. O OCR continua condicionado à detecção,
+  agora de vaso (`flower pot`, `plant pot`, `planter`) em vez de `cup`/`vase`/`potted plant` do COCO. Para a
+  configuração original: `VERSAO_PIPELINE_ANALISE=yolov8s-coco-tesseract-v3`. [Detalhes da v4](analise_imagens.md#v4-detector-de-vasos-etapa-4)
 - Estados incluem `reservado`, `armazenado`, `pendente`, `processando`, `concluido` e `erro`, conforme recurso.
 
 ## Sensores

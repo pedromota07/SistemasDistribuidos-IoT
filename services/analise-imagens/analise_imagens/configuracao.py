@@ -16,13 +16,41 @@ CLASSES_PADRAO = ("cup", "vase", "potted plant")
 SUFIXOS_OCR = ("-ocr-det", "-ocr-sempre")
 
 
+@dataclass(frozen=True)
+class PerfilDeteccao:
+    """Modelo, classes e limiar padrão de uma versão base do pipeline (variáveis podem sobrescrever)."""
+    arquivo: str
+    sha256: str
+    classes: tuple
+    limiar: float
+
+
+# v3 (professor): YOLOv8s COCO; classes cup/vase/potted plant.
+PERFIL_COCO_V3 = PerfilDeteccao("yolov8s.pt", "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a",
+                                CLASSES_PADRAO, 0.35)
+# v4 (Etapa 4): YOLO-World v2-s com vocabulário fixado no build (ferramentas/fixar_vocabulario.py).
+# As classes de interesse são só o vaso; vase/cup/mug/bowl existem no modelo para absorver objetos
+# parecidos e são descartadas. Limiar 0,05 aprovado na Etapa 4 (F1 0,905 no teste do Open Images).
+VERSAO_VASOS_V4 = "yoloworld-s-vasos-tesseract-v4"
+PERFIL_VASOS_V4 = PerfilDeteccao("yolo-vasos-v4.pt", "e64dae8dfd6060d281dffb8e08b5c768e5ca719b4e4ced1a3ea9f182a1f80951",
+                                 ("flower pot", "plant pot", "planter"), 0.05)
+PERFIS_DETECCAO = {VERSAO_VASOS_V4: PERFIL_VASOS_V4}
+
+
+def perfil_deteccao(versao):
+    """Perfil da versão base; bases sem perfil próprio usam o YOLOv8s COCO da v3."""
+    for sufixo in SUFIXOS_OCR:
+        versao = versao.removesuffix(sufixo)
+    return PERFIS_DETECCAO.get(versao, PERFIL_COCO_V3)
+
+
 class ConfiguracaoInvalida(Exception):
     """Mensagem constante, sem valores de configuração."""
 
 
 def inteiro(nome, padrao, minimo, maximo):
     try:
-        valor = int(os.getenv(nome, str(padrao)))
+        valor = int(os.getenv(nome) or str(padrao))
     except ValueError:
         raise ConfiguracaoInvalida(nome) from None
     if not minimo <= valor <= maximo:
@@ -31,8 +59,9 @@ def inteiro(nome, padrao, minimo, maximo):
 
 
 def decimal(nome, padrao, minimo, maximo):
+    # Vazio = padrão: o Compose repassa a variável sem valor para valer o padrão do perfil.
     try:
-        valor = float(os.getenv(nome, str(padrao)))
+        valor = float(os.getenv(nome) or str(padrao))
     except ValueError:
         raise ConfiguracaoInvalida(nome) from None
     if not minimo < valor < maximo:
@@ -96,19 +125,21 @@ class ConfiguracaoWorker:
     def ambiente(cls):
         ocr_sem_deteccao = booleano("OCR_SEM_DETECCAO", False)
         versao = versao_pipeline_configurada(ocr_sem_deteccao)
-        idiomas = os.getenv("IDIOMAS_OCR", "por+eng")
-        classes = tuple(c.strip() for c in os.getenv("CLASSES_INTERESSE", ",".join(CLASSES_PADRAO)).split(",") if c.strip())
-        sha256 = os.getenv("SHA256_MODELO_YOLO", "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a")
-        caminho = Path(os.getenv("CAMINHO_MODELO_YOLO", "/modelos/yolov8s.pt"))
+        perfil = perfil_deteccao(versao)
+        idiomas = os.getenv("IDIOMAS_OCR") or "por+eng"
+        classes = tuple(c.strip() for c in (os.getenv("CLASSES_INTERESSE") or ",".join(perfil.classes)).split(",") if c.strip())
+        sha256 = os.getenv("SHA256_MODELO_YOLO") or perfil.sha256
+        caminho = Path(os.getenv("CAMINHO_MODELO_YOLO") or f"/modelos/{perfil.arquivo}")
         if (not re.fullmatch(r"[a-z]{3}(\+[a-z]{3}){0,3}", idiomas)
                 or not classes or any(not re.fullmatch(r"[a-z][a-z ]{0,39}", c) for c in classes)
                 or not re.fullmatch(r"[0-9a-f]{64}", sha256) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", caminho.name)):
             raise ConfiguracaoInvalida("parametros")
-        if not ocr_sem_deteccao and set(classes) != set(CLASSES_PADRAO):
+        # Com OCR condicionado à detecção, as classes definem quando há OCR: ficam as do perfil.
+        if not ocr_sem_deteccao and set(classes) != set(perfil.classes):
             raise ConfiguracaoInvalida("CLASSES_INTERESSE")
         return cls(
             versao_pipeline=versao, caminho_modelo=caminho, sha256_modelo=sha256, nome_modelo=caminho.name,
-            limiar_confianca=decimal("LIMIAR_CONFIANCA_YOLO", 0.35, 0, 1),
+            limiar_confianca=decimal("LIMIAR_CONFIANCA_YOLO", perfil.limiar, 0, 1),
             tamanho_inferencia=inteiro("TAMANHO_INFERENCIA_YOLO", 640, 320, 1280),
             classes_interesse=classes, idiomas_ocr=idiomas,
             tempo_limite_ocr=inteiro("TEMPO_LIMITE_OCR_SEGUNDOS", 20, 1, 120),

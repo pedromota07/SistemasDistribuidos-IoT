@@ -11,7 +11,8 @@ from unittest.mock import Mock, patch
 from botocore.exceptions import ClientError, EndpointConnectionError
 
 from analise_imagens.configuracao import (
-    ConfiguracaoInvalida, ConfiguracaoWorker, conferir_segredos, credencial_leitura,
+    CLASSES_PADRAO, PERFIL_COCO_V3, PERFIL_VASOS_V4, ConfiguracaoInvalida, ConfiguracaoWorker,
+    conferir_segredos, credencial_leitura, perfil_deteccao,
 )
 from analise_imagens.falhas import FalhaPermanente, FalhaTransitoria
 from analise_imagens.leitor_fotografias import LeitorFotografias
@@ -129,6 +130,35 @@ class TestConfiguracaoWorker(unittest.TestCase):
             with self.subTest(alteracao=alteracao), patch.dict(os.environ, {**base, **alteracao}):
                 with self.assertRaises(ConfiguracaoInvalida):
                     ConfiguracaoWorker.ambiente()
+
+    def test_v4_vasos_usa_perfil_proprio_de_modelo_classes_e_limiar(self):
+        with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": "yoloworld-s-vasos-tesseract-v4", "OCR_SEM_DETECCAO": "0",
+                                     "LIMIAR_CONFIANCA_YOLO": "", "CLASSES_INTERESSE": ""}):
+            v4 = ConfiguracaoWorker.ambiente()
+        self.assertEqual(v4.versao_pipeline, "yoloworld-s-vasos-tesseract-v4-ocr-det")
+        self.assertEqual(v4.classes_interesse, ("flower pot", "plant pot", "planter"))
+        self.assertEqual((str(v4.caminho_modelo), v4.nome_modelo, v4.limiar_confianca),
+                         ("/modelos/yolo-vasos-v4.pt", "yolo-vasos-v4.pt", 0.05))
+        self.assertRegex(v4.sha256_modelo, r"^[0-9a-f]{64}$")
+        self.assertNotEqual(v4.sha256_modelo, PERFIL_COCO_V3.sha256)
+        with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": "yoloworld-s-vasos-tesseract-v4", "OCR_SEM_DETECCAO": "1"}):
+            self.assertEqual(ConfiguracaoWorker.ambiente().versao_pipeline, "yoloworld-s-vasos-tesseract-v4-ocr-sempre")
+
+    def test_v4_recusa_classes_do_coco_com_ocr_condicionado(self):
+        for classes in ("cup,vase,potted plant", "flower pot,plant pot,planter,cup"):
+            with self.subTest(classes=classes), patch.dict(os.environ, {
+                    "VERSAO_PIPELINE_ANALISE": "yoloworld-s-vasos-tesseract-v4", "OCR_SEM_DETECCAO": "0",
+                    "CLASSES_INTERESSE": classes}), self.assertRaises(ConfiguracaoInvalida):
+                ConfiguracaoWorker.ambiente()
+
+    def test_v3_continua_com_yolov8s_coco_e_variaveis_vazias_valem_padrao(self):
+        with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": "yolov8s-coco-tesseract-v3", "OCR_SEM_DETECCAO": "0",
+                                     "LIMIAR_CONFIANCA_YOLO": "", "CLASSES_INTERESSE": ""}):
+            v3 = ConfiguracaoWorker.ambiente()
+        self.assertEqual((v3.nome_modelo, v3.sha256_modelo, v3.limiar_confianca, v3.classes_interesse),
+                         ("yolov8s.pt", PERFIL_COCO_V3.sha256, 0.35, CLASSES_PADRAO))
+        self.assertIs(perfil_deteccao("yoloworld-s-vasos-tesseract-v4-ocr-sempre"), PERFIL_VASOS_V4)
+        self.assertIs(perfil_deteccao("outra-base-v9"), PERFIL_COCO_V3)
 
     def test_reconciliacao_automatica_exige_opt_in(self):
         with patch.dict(os.environ):
