@@ -19,9 +19,11 @@ SEGREDOS_ENV = {
     "AUTH_CLIENT_SECRET": 32,
     "AUTH_JWT_SECRET": 64,
 }
-INFLUX_LEITURA_OPCIONAL = {
+PARAMETROS_OPCIONAIS = {
     "URL_INFLUX_LEITURA", "ORGANIZACAO_INFLUX_LEITURA", "BUCKET_INFLUX_LEITURA",
     "MEDICAO_INFLUX_LEITURA", "TOKEN_INFLUX_LEITURA",
+    "UNIDADES_INFLUX_CONFIRMADAS",
+    "URL_INFLUX_METADADOS", "ORGANIZACAO_INFLUX_METADADOS", "BUCKET_INFLUX_METADADOS",
 }
 BUCKET = "fotos-dev"
 
@@ -45,7 +47,7 @@ def criar_env_se_ausente(root):
     if caminho.exists():
         return
     values = parse_env((root / ".env.example").read_text(encoding="utf-8"))
-    if any(not val.strip() for key, val in values.items() if key not in INFLUX_LEITURA_OPCIONAL):
+    if any(not val.strip() for key, val in values.items() if key not in PARAMETROS_OPCIONAIS):
         raise ValueError("Modelo de ambiente com parametro obrigatorio vazio.")
     for key, bytes_aleatorios in SEGREDOS_ENV.items():
         if key not in values:
@@ -116,6 +118,12 @@ def prepare(root):
             stream.write(("" if original.endswith("\n") else "\n") +
                          "".join(f"{k}={v}\n" for k, v in additions.items()))
     target.mkdir(exist_ok=True)
+    # O Compose monta estes arquivos mesmo enquanto o destino opcional aguarda credenciais.
+    for nome in ("influx-metadados-escrita", "influx-metadados-leitura"):
+        try:
+            (target / nome).open("x").close()
+        except FileExistsError:
+            pass
     for name, content in payloads.items():
         p = target / name
         if not p.exists():

@@ -40,6 +40,57 @@ export const FONTE_HORARIO: Record<string, RotuloEstado> = {
   navegador_declarado: { texto: "Declarado pelo navegador", tom: "atencao" },
 };
 
+// Etapa 3: associação ambiental persistida.
+export const ESTADO_GRANDEZA: Record<string, RotuloEstado> = {
+  correspondencia_encontrada: { texto: "Correspondência encontrada", tom: "sucesso" },
+  sem_leitura_na_tolerancia: { texto: "Sem leitura na tolerância", tom: "neutro" },
+  horario_nao_utilizavel: { texto: "Horário não utilizável", tom: "atencao" },
+};
+
+export const CONFIABILIDADE_HORARIO: Record<string, RotuloEstado> = {
+  exif_com_fuso: { texto: "EXIF com fuso", tom: "sucesso" },
+  declarado_navegador: { texto: "Declarado pelo navegador", tom: "atencao" },
+};
+
+export const MOTIVO_HORARIO: Record<string, string> = {
+  horario_sem_fuso: "EXIF sem fuso: não há instante UTC para correlacionar.",
+  horario_ausente: "Sem horário de captura.",
+  horario_invalido: "Horário de captura inválido.",
+  horario_navegador_nao_permitido: "Horário declarado pelo navegador não é correlacionado pela política vigente.",
+};
+
+export const VERIFICACAO_INFLUX: Record<string, RotuloEstado> = {
+  confirmada: { texto: "Confirmada no InfluxDB", tom: "sucesso" },
+  divergente: { texto: "Divergente no InfluxDB", tom: "erro" },
+  ausente: { texto: "Ausente no InfluxDB", tom: "atencao" },
+  indisponivel: { texto: "InfluxDB indisponível", tom: "erro" },
+  destino_nao_configurado: { texto: "Verificação não configurada", tom: "neutro" },
+  acesso_recusado: { texto: "Leitura recusada pelo InfluxDB", tom: "erro" },
+  sem_snapshot: { texto: "Ainda não calculada", tom: "neutro" },
+};
+
+const FALHAS_SINCRONIZACAO: Record<string, RotuloEstado> = {
+  destino_nao_configurado: { texto: "Destino InfluxDB não configurado", tom: "atencao" },
+  destino_indisponivel: { texto: "InfluxDB de metadados indisponível", tom: "erro" },
+  destino_tempo_excedido: { texto: "InfluxDB de metadados indisponível", tom: "erro" },
+  acesso_destino_recusado: { texto: "Acesso ao InfluxDB recusado", tom: "erro" },
+  leitura_confirmacao_nao_configurada: { texto: "Gravação sem confirmação de leitura", tom: "atencao" },
+  acesso_leitura_recusado: { texto: "Leitura de confirmação recusada", tom: "erro" },
+  bucket_destino_inexistente: { texto: "Bucket de metadados inexistente ou sem permissão", tom: "erro" },
+  bucket_inacessivel_leitura: { texto: "Bucket de metadados inacessível para leitura", tom: "erro" },
+};
+
+export function rotuloSincronizacao(estado: string, erro: string | null | undefined, aguardandoJanela = false): RotuloEstado {
+  if (estado === "sincronizado") return { texto: "Sincronizado", tom: "sucesso" };
+  if (estado === "processando") return { texto: "Sincronizando", tom: "info" };
+  if (estado === "nao_enfileirada") return { texto: "Não enfileirada", tom: "neutro" };
+  if (estado === "erro") return { texto: "Falha de sincronização", tom: "erro" };
+  if (erro && FALHAS_SINCRONIZACAO[erro]) return FALHAS_SINCRONIZACAO[erro];
+  if (erro?.startsWith("sensores_")) return { texto: "Sensores indisponíveis", tom: "erro" };
+  if (erro && erro !== "reserva_expirada") return { texto: "Falha de sincronização", tom: "erro" };
+  return aguardandoJanela ? { texto: "Aguardando leituras", tom: "neutro" } : { texto: "Sincronização pendente", tom: "neutro" };
+}
+
 export const ESTADO_COMPONENTE: Record<string, RotuloEstado> = {
   saudavel: { texto: "Disponível", tom: "sucesso" },
   indisponivel: { texto: "Indisponível", tom: "erro" },
@@ -96,6 +147,19 @@ export const CODIGO_FALHA: Record<string, string> = {
   inconsistencia_armazenamento: "O arquivo armazenado diverge do registro.",
   horario_declarado_invalido: "Horário de captura informado pelo aparelho em formato inválido.",
   horario_declarado_implausivel: "O relógio deste aparelho diverge do servidor. Ajuste data, hora e fuso e capture novamente.",
+  sensores_origem_indisponivel: "InfluxDB de sensores indisponível.",
+  sensores_tempo_externo_excedido: "InfluxDB de sensores não respondeu a tempo.",
+  sensores_acesso_origem_recusado: "InfluxDB de sensores recusou o acesso.",
+  sensores_origem_nao_configurada: "Origem dos sensores não configurada.",
+  verificacao_divergente: "Os pontos lidos no InfluxDB divergem do enviado.",
+  escrita_recusada: "O InfluxDB recusou a gravação.",
+  credencial_reutilizada: "Credencial de metadados reutilizada (sensores ou escrita/leitura iguais); recusada.",
+  leitura_confirmacao_nao_configurada: "Pontos enviados; aguardando credencial de leitura para confirmar a persistência.",
+  acesso_leitura_recusado: "O InfluxDB recusou a leitura de confirmação.",
+  consulta_recusada: "O InfluxDB recusou a consulta de confirmação.",
+  bucket_inacessivel_leitura: "Bucket de metadados inexistente ou sem permissão de leitura para a credencial de confirmação.",
+  destino_igual_sensores: "Bucket de metadados igual ao de sensores (recusado).",
+  fotografia_nao_armazenada: "Fotografia não armazenada.",
   horario_captura_contraditorio: "O arquivo já tem horário de captura EXIF; envie-o pela seleção de arquivos.",
 };
 

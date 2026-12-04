@@ -139,14 +139,48 @@ Aceito, o registro fica com `fonte_horario = "navegador_declarado"`, `captura_de
 cabeçalho, o comportamento é o anterior. Fotos da galeria do celular nunca recebem horário
 declarado: `File.lastModified`, o horário de seleção e o de envio não são usados como captura.
 
-**Correlação com sensores:** fotos `navegador_declarado` **não** são correlacionadas
-automaticamente nem entram na ordenação por `capturada_em_utc`; no histórico integrado aparecem
-entre as fotos sem horário confiável. A política para esse horário fica para a Etapa 3.
+**Correlação com sensores:** regida pela política temporal da Etapa 3 (seção abaixo). Fotos
+`navegador_declarado` são correlacionadas somente com `CORRELACIONAR_HORARIO_NAVEGADOR=1` (padrão) e
+sempre identificadas como `declarado_navegador`, nunca como horário verificado. Fotos
+`exif_sem_fuso`, `ausente` ou `invalido` nunca são correlacionadas e aparecem à parte; `enviada_em`
+nunca substitui o horário de captura.
 
-**Correlação futura com sensores:** usar somente `capturada_em_utc`. Fotos
-`exif_sem_fuso`, `ausente` ou `invalido` não entram silenciosamente num filtro
-por captura; a consulta deverá listá-las à parte ou permitir, de forma explícita
-e identificada na resposta, usar `enviada_em` como referência.
+## Associação ambiental persistida (Etapa 3)
+
+Cada foto armazenada recebe, na mesma transação, uma linha em `app.associacoes_temporais`
+(migração `009`). O serviço `sincronizador-metadados` (perfil Compose `metadados`) processa essa fila:
+
+1. espera `captura + tolerância + estabilização` para que as leituras posteriores já existam;
+2. lê as leituras **brutas** de temperatura, umidade e pressão em `captura ± tolerância` (credencial
+   somente leitura do bucket `sensores`);
+3. escolhe, por grandeza, a leitura de menor |Δt| até a tolerância (empate: a anterior; nulos ignorados;
+   sem média ou interpolação) e guarda o snapshot no PostgreSQL (imutável);
+4. grava o snapshot no **bucket de metadados** (`associacao_fotografia`, tags `foto_id`, `versao_politica`,
+   `grandeza`) com a credencial **só de escrita**, lê de volta com a credencial **só de leitura**, confere e
+   só então marca `sincronizado`. HTTP 204 não basta: sem a credencial de leitura a tarefa fica `pendente`
+   com `leitura_confirmacao_nao_configurada` (os pontos reenviados têm a mesma identidade).
+
+| Parâmetro | Padrão | Efeito |
+| --- | --- | --- |
+| `TOLERANCIA_ASSOCIACAO_SEGUNDOS` | 600 | Janela da leitura mais próxima |
+| `CORRELACIONAR_HORARIO_NAVEGADOR` | 1 | Usa `navegador_declarado` (marcado `declarado_navegador`, nunca como verificado) |
+| `ESPERA_ESTABILIZACAO_SEGUNDOS` | 60 | Atraso após `captura + tolerância` |
+
+A versão da associação (`assoc-v1-t600-nav`) deriva desses valores: mudá-los cria outra versão, sem
+apagar a anterior. Fotos `exif_sem_fuso`, `ausente` e `invalido` ficam `horario_nao_utilizavel`, sem leituras.
+Falhas de sensores ou do InfluxDB deixam a linha `pendente` com `erro_codigo` e nova tentativa (30 s a 1 h);
+a foto e o arquivo nunca são afetados. Consulta: `GET /api/fotografias/{id}/associacao-ambiental`
+(`?verificar_influx=true` confere os pontos no bucket). Validação: `python -B scripts/validar_metadados_influx.py`.
+
+**Ordem de implantação:** a API nova cria a linha da fila na transação do upload, portanto a migração
+`009` precisa ser aplicada **antes** de reconstruir a `auth-api` (a API anterior funciona com o esquema
+novo). O `sincronizador-metadados` só deve subir depois que o responsável pelo InfluxDB criar o bucket
+de metadados e duas credenciais restritas a ele: uma só de escrita (`.secrets/influx-metadados-escrita`, apenas
+o sincronizador) e outra só de leitura (`.secrets/influx-metadados-leitura`, sincronizador e API). Grave-as com
+`python -B scripts/configurar_credenciais_metadados.py` (sem eco; confere por consulta que nenhuma lê o bucket
+de sensores). O inicializador local cria os arquivos vazios para o Compose e preserva credenciais já
+configuradas. A API pode iniciar enquanto o destino de metadados aguarda configuração.
+Observação: o InfluxDB 2.x responde 404 (não 403) a consultas de um token sem leitura no bucket.
 
 ## Persistência e consistência
 

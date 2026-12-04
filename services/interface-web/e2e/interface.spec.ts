@@ -177,7 +177,8 @@ test.describe("@fase1 antes da análise", () => {
       const [dia, mes, ano, hora, minuto, segundo] = textoCaptura!.match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})/)!.slice(1).map(Number);
       const instante = Date.UTC(ano, mes - 1, dia, hora + 3, minuto, segundo);
       expect(Math.abs(instante - antesDaCaptura)).toBeLessThan(120_000);
-      await expect(metadados.getByText(/não é correlacionada automaticamente/).first()).toBeVisible();
+      // Etapa 3: a política vigente correlaciona o horário declarado (identificado), então há link para os sensores.
+      await expect(metadados.getByRole("link", { name: "Sensores em ±3 h da captura" })).toBeVisible();
     } finally {
       await Promise.all([notebook.close(), celular.close()]);
     }
@@ -261,6 +262,26 @@ test.describe("@fase2 após a análise", () => {
     await expect(page.locator("section").filter({ hasText: "Análise" }).getByText("Concluída").first()).toBeVisible();
     await expect(page.getByRole("heading", { name: /Detecções \(\d+\)/ })).toBeVisible();
     await expect(page.locator("section").filter({ hasText: "Metadados" }).getByText("Declarado pelo navegador", { exact: true }).first()).toBeVisible();
+  });
+
+  test("associação ambiental persistida: captura do navegador e foto sem horário", async () => {
+    const { fotos } = lerEstado();
+    const page = admin;
+    await irPara(page, `/fotografias/${fotos.captura}`);
+    const secao = page.locator("section").filter({ has: page.getByRole("heading", { name: "Associação ambiental" }) });
+    await expect(secao.getByText("Sincronizado", { exact: true })).toBeVisible();
+    await expect(secao.getByText("Confirmada no InfluxDB")).toBeVisible();
+    await expect(secao.getByText("Declarado pelo navegador")).toBeVisible();
+    const linhas = secao.getByRole("row");
+    await expect(linhas).toHaveCount(4);
+    for (const nome of ["Temperatura", "Umidade", "Pressão"]) await expect(secao.getByRole("cell", { name: nome })).toBeVisible();
+    // Cada grandeza: correspondência real (sensor da leitura) ou ausência explícita; nunca valor sem estado.
+    const estados = await secao.locator("tbody tr td:last-child").allTextContents();
+    expect(estados.every((texto) => /Correspondência encontrada|Sem leitura na tolerância/.test(texto))).toBe(true);
+    await irPara(page, `/fotografias/${fotos.casa}`);
+    const semHorario = page.locator("section").filter({ has: page.getByRole("heading", { name: "Associação ambiental" }) });
+    await expect(semHorario.getByText("Sem horário de captura.")).toBeVisible();
+    await expect(semHorario.getByText("Horário não utilizável")).toHaveCount(3);
   });
 
   test("galeria por captura e visão geral refletem o banco", async () => {

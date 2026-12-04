@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErroApi, requisitarJson } from "./cliente";
 import type {
-  AlteracaoUsuario, Analise, CriacaoUsuario, EstadoAnalise, EstadoArmazenamento, EstadoSistema, Fotografia,
+  AlteracaoUsuario, Analise, AssociacaoAmbiental, CriacaoUsuario, EstadoAnalise, EstadoArmazenamento, EstadoSistema, Fotografia,
   HistoricoIntegrado, PaginaFotografias, PaginaUsuarios, RespostaSensores, ResumoPainel, Usuario,
 } from "./tipos";
 
@@ -63,6 +63,22 @@ export function useFotografia(fotoId: string) {
     queryFn: () => requisitarJson<Fotografia>(`/api/fotografias/${fotoId}`),
     // Enviada há pouco por outro aparelho: acompanha até o armazenamento ser confirmado (ou falhar).
     refetchInterval: (consulta) => (consulta.state.data?.estado_armazenamento === "reservado" ? INTERVALO_ARMAZENAMENTO_MS : false),
+  });
+}
+
+// Associação ambiental persistida: acompanha enquanto não há estado final (pendente/processando).
+export const INTERVALO_ASSOCIACAO_MS = 15_000;
+
+export function useAssociacaoAmbiental(fotoId: string, habilitada: boolean) {
+  return useQuery({
+    queryKey: ["associacao", fotoId],
+    queryFn: () => requisitarJson<AssociacaoAmbiental>(`/api/fotografias/${fotoId}/associacao-ambiental`,
+      { parametros: { verificar_influx: true } }),
+    enabled: habilitada,
+    refetchInterval: (consulta) => {
+      const estado = consulta.state.data?.sincronizacao.estado;
+      return estado === "pendente" || estado === "processando" ? INTERVALO_ASSOCIACAO_MS : false;
+    },
   });
 }
 

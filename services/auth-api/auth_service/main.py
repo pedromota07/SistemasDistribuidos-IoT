@@ -26,6 +26,7 @@ from auth_service.rotas_fotografias import router as router_fotografias
 from auth_service.rotas_sensores import router as router_sensores
 from auth_service.rotas_usuarios import router as router_usuarios
 from auth_service.rotas_painel import router as router_painel
+from auth_service.rotas_associacao import router as router_associacao
 
 
 @asynccontextmanager
@@ -171,3 +172,4 @@ app.include_router(router_usuarios)
 app.include_router(router_fotografias)
 app.include_router(router_sensores)
 app.include_router(router_painel)
+app.include_router(router_associacao)

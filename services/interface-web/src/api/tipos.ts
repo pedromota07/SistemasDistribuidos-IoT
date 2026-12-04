@@ -61,10 +61,79 @@ export interface LeituraCorrelacionada {
   diferenca_segundos: number;
 }
 
+export type ConfiabilidadeHorario = "exif_com_fuso" | "declarado_navegador";
+
 export interface Correspondencia {
   foto_id: string;
   leituras: Record<string, LeituraCorrelacionada | null>;
   campos_sem_correspondencia: string[];
+  instante_referencia: string | null;
+  confiabilidade_horario: ConfiabilidadeHorario | null;
+}
+
+export type EstadoSincronizacao = "nao_enfileirada" | "pendente" | "processando" | "sincronizado" | "erro";
+
+export interface SincronizacaoFoto {
+  estado: EstadoSincronizacao;
+  erro_codigo: string | null;
+  estado_associacao: EstadoAssociacao | null;
+}
+
+export interface PoliticaTemporal {
+  versao: string;
+  tolerancia_segundos: number;
+  correlacionar_horario_navegador: boolean;
+  espera_estabilizacao_segundos: number;
+}
+
+// Contrato de GET /api/fotografias/{id}/associacao-ambiental (auth_service/rotas_associacao.py).
+export type EstadoAssociacao = "associada" | "sem_correspondencia" | "horario_nao_utilizavel";
+export type EstadoGrandeza = "correspondencia_encontrada" | "sem_leitura_na_tolerancia" | "horario_nao_utilizavel";
+
+export interface GrandezaAssociada {
+  estado: EstadoGrandeza;
+  campo: string;
+  sensor_id?: string | null;
+  unidade?: string | null;
+  instante_leitura?: string;
+  valor?: number;
+  diferenca_segundos?: number;
+}
+
+export interface SnapshotAssociacao {
+  versao_politica: string;
+  regra: string;
+  tolerancia_segundos: number;
+  foto: { foto_id: string; sha256: string; referencia: string; fonte_horario: Fotografia["fonte_horario"]; enviada_em: string };
+  horario: { utilizavel: boolean; instante_referencia: string | null; confiabilidade: ConfiabilidadeHorario | null; motivo: string | null };
+  estado: EstadoAssociacao;
+  origem_leituras: string | null;
+  grandezas: Record<"temperatura" | "umidade" | "pressao", GrandezaAssociada>;
+  instante_ponto: string;
+  base_instante_ponto: "captura" | "recebimento";
+}
+
+export interface ResumoSincronizacao {
+  versao_politica: string;
+  estado: EstadoSincronizacao;
+  tentativas: number;
+  erro_codigo: string | null;
+  proxima_execucao: string | null;
+  calculado_em: string | null;
+  sincronizado_em: string | null;
+  criado_em: string | null;
+}
+
+export interface AssociacaoAmbiental {
+  foto_id: string;
+  politica: PoliticaTemporal;
+  horario: { fonte_horario: Fotografia["fonte_horario"]; utilizavel: boolean; instante_referencia: string | null;
+             confiabilidade: ConfiabilidadeHorario | null; motivo: string | null; enviada_em: string };
+  sincronizacao: ResumoSincronizacao & { destino_configurado: boolean };
+  associacao: SnapshotAssociacao | null;
+  persistencia_influx: { verificacao: "confirmada" | "divergente" | "ausente" | "indisponivel" | "destino_nao_configurado" | "acesso_recusado" | "sem_snapshot";
+                         codigo: string | null } | null;
+  versoes_anteriores: ResumoSincronizacao[];
 }
 
 export interface HistoricoIntegrado {
@@ -83,6 +152,8 @@ export interface HistoricoIntegrado {
   fotografias_sem_horario_confiavel: ItemFotografia[];
   fotografias_sem_horario_truncadas: boolean;
   correspondencias: Correspondencia[];
+  politica_horario?: { correlacionar_horario_navegador: boolean; persistencia: PoliticaTemporal };
+  sincronizacao?: { disponivel: boolean; versao_politica: string; fotos: Record<string, SincronizacaoFoto> };
   identificador_requisicao: string;
 }
 

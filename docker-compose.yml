@@ -3,6 +3,12 @@
 # worker não produz. Mudar a versão reprocessa as fotos preservando os resultados anteriores.
 x-versao-pipeline-analise: &versao_pipeline_analise ${VERSAO_PIPELINE_ANALISE:-yolov8s-coco-tesseract-v3}
 x-ocr-sem-deteccao: &ocr_sem_deteccao ${OCR_SEM_DETECCAO:-0}
+# Etapa 3: política temporal da associação foto ↔ sensores. A API e o sincronizador precisam usar
+# os MESMOS valores (a versão da associação é derivada deles). Mudar gera nova versão, sem apagar a anterior.
+x-politica-temporal: &politica_temporal
+  TOLERANCIA_ASSOCIACAO_SEGUNDOS: ${TOLERANCIA_ASSOCIACAO_SEGUNDOS:-600}
+  CORRELACIONAR_HORARIO_NAVEGADOR: ${CORRELACIONAR_HORARIO_NAVEGADOR:-1}
+  ESPERA_ESTABILIZACAO_SEGUNDOS: ${ESPERA_ESTABILIZACAO_SEGUNDOS:-60}
 x-fotografias-protegidas: &fotografias_protegidas
   BUCKET_FOTOGRAFIAS_PROTEGIDAS: ${BUCKET_FOTOGRAFIAS_PROTEGIDAS:-}
   RETENCAO_FOTOGRAFIAS_DIAS: ${RETENCAO_FOTOGRAFIAS_DIAS:-}
@@ -107,7 +113,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      <<: *fotografias_protegidas
+      <<: [*fotografias_protegidas, *politica_temporal]
       AUTH_CLIENT_ID: ${AUTH_CLIENT_ID:?Configure AUTH_CLIENT_ID}
       AUTH_CLIENT_SECRET: ${AUTH_CLIENT_SECRET:?Configure AUTH_CLIENT_SECRET}
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Configure AUTH_JWT_SECRET}
@@ -141,8 +147,14 @@ services:
       # Versão do pipeline de análise enfileirada na confirmação da foto (igual à do worker).
       VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
       OCR_SEM_DETECCAO: *ocr_sem_deteccao
+      # Etapa 3: auditoria da associação persistida. A API só LÊ o bucket de metadados (sem token de escrita).
+      URL_INFLUX_METADADOS: ${URL_INFLUX_METADADOS:-}
+      ORGANIZACAO_INFLUX_METADADOS: ${ORGANIZACAO_INFLUX_METADADOS:-}
+      BUCKET_INFLUX_METADADOS: ${BUCKET_INFLUX_METADADOS:-}
+      ARQUIVO_TOKEN_INFLUX_METADADOS_LEITURA: /run/secrets/influx_metadados_leitura
     # Somente identidades uploader/reader; a bootstrap (Admin) do SeaweedFS não é montada.
-    secrets: [metadata_app_password, segredo_jwt_usuarios, seaweed_escrita_fotografias, seaweed_leitura_fotografias]
+    secrets: [metadata_app_password, segredo_jwt_usuarios, seaweed_escrita_fotografias, seaweed_leitura_fotografias,
+              influx_metadados_leitura]
     depends_on:
       metadata-db:
         condition: service_healthy
@@ -154,6 +166,54 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+    networks:
+      - sd-net
+      - infra-v2-net
+
+  # Etapa 3: sincronizador da associação ambiental → bucket de METADADOS no InfluxDB.
+  # Perfil próprio: só sobe quando o bucket e a credencial de escrita existirem
+  # (docker compose --profile infra-v2 --profile metadados up -d sincronizador-metadados).
+  # Sensores: mesma credencial SOMENTE LEITURA da API. Metadados: secret separado, escopo do bucket.
+  sincronizador-metadados:
+    profiles: [metadados]
+    build:
+      context: ./services/auth-api
+    command: [python, -B, -m, auth_service.sincronizacao_metadados]
+    environment:
+      <<: *politica_temporal
+      HOST_BANCO_METADADOS: metadata-db
+      NOME_BANCO_METADADOS: agricultura
+      URL_INFLUX_LEITURA: ${URL_INFLUX_LEITURA:-}
+      ORGANIZACAO_INFLUX_LEITURA: ${ORGANIZACAO_INFLUX_LEITURA:-}
+      BUCKET_INFLUX_LEITURA: ${BUCKET_INFLUX_LEITURA:-}
+      MEDICAO_INFLUX_LEITURA: ${MEDICAO_INFLUX_LEITURA:-}
+      TOKEN_INFLUX_LEITURA: ${TOKEN_INFLUX_LEITURA:-}
+      ORIGEM_INFLUX_LEITURA: ${ORIGEM_INFLUX_LEITURA:-remota}
+      ESQUEMA_INFLUX_LEITURA: ${ESQUEMA_INFLUX_LEITURA:-campo_por_variavel}
+      TEMPO_LIMITE_INFLUX_SEGUNDOS: ${TEMPO_LIMITE_INFLUX_SEGUNDOS:-10}
+      URL_INFLUX_METADADOS: ${URL_INFLUX_METADADOS:-}
+      ORGANIZACAO_INFLUX_METADADOS: ${ORGANIZACAO_INFLUX_METADADOS:-}
+      BUCKET_INFLUX_METADADOS: ${BUCKET_INFLUX_METADADOS:-}
+      ARQUIVO_TOKEN_INFLUX_METADADOS: /run/secrets/influx_metadados_escrita
+      ARQUIVO_TOKEN_INFLUX_METADADOS_LEITURA: /run/secrets/influx_metadados_leitura
+      VERSAO_PIPELINE_ANALISE: *versao_pipeline_analise
+      OCR_SEM_DETECCAO: *ocr_sem_deteccao
+    secrets: [metadata_app_password, influx_metadados_escrita, influx_metadados_leitura]
+    depends_on:
+      metadata-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, time; assert time.time() - os.path.getmtime('/tmp/sincronizador-vivo') < 120"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -452,6 +512,13 @@ secrets:
     file: ./.secrets/metadata-admin-password
   metadata_app_password:
     file: ./.secrets/metadata-app-password
+  # Etapa 3: tokens SOMENTE do bucket de metadados, fornecidos pelo responsável do InfluxDB e gravados
+  # sem eco por scripts/configurar_credenciais_metadados.py. Escrita: só o sincronizador.
+  # Leitura (confirmação/auditoria): sincronizador e API. Arquivo vazio = credencial ainda não fornecida.
+  influx_metadados_escrita:
+    file: ./.secrets/influx-metadados-escrita
+  influx_metadados_leitura:
+    file: ./.secrets/influx-metadados-leitura
 
 volumes:
   seaweedfs_v2_data:

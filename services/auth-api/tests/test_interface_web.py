@@ -62,8 +62,9 @@ class RepositorioPainelFalso:
         return PaginaFotografias(itens=[item()], proximo_cursor=None, limite=argumentos["limite"],
                                  ordenacao=argumentos["ordenacao"], versao_pipeline=self.versao_pipeline)
 
-    def fotografias_no_periodo(self, inicio, fim):
+    def fotografias_no_periodo(self, inicio, fim, correlacionar_navegador=False):
         self.argumentos = (inicio, fim)
+        self.correlacionar_navegador = correlacionar_navegador
         return self.fotos_periodo
 
     def resumo(self):

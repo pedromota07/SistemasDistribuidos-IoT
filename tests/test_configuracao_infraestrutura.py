@@ -11,6 +11,20 @@ from inicializar_ambiente_local import prepare, parse_env, s3_config, SECRET_KEY
 
 
 class TestConfiguracaoInfra(unittest.TestCase):
+    def test_exemplo_distribuido_inicializa_e_preserva_tokens_de_metadados(self):
+        modelo = Path(__file__).resolve().parents[1] / ".env.example"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".env.example").write_bytes(modelo.read_bytes())
+            inicializar(root)
+            tokens = [root / ".secrets" / ("influx-metadados-" + papel) for papel in ("escrita", "leitura")]
+            for token in tokens:
+                self.assertEqual(token.read_bytes(), b"")
+                token.write_bytes(b"credencial-de-prova")
+            inicializar(root)
+            for token in tokens:
+                self.assertEqual(token.read_bytes(), b"credencial-de-prova")
+
     def test_instalacao_nova_aceita_influx_remoto_sem_credenciais(self):
         opcionais = ("URL", "ORGANIZACAO", "BUCKET", "MEDICAO", "TOKEN")
         with tempfile.TemporaryDirectory() as directory:

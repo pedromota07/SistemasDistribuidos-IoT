@@ -914,6 +914,64 @@
      }
     ]
    }
+  },
+  "/api/fotografias/{foto_id}/associacao-ambiental": {
+   "get": {
+    "tags": [
+     "fotografias e analises"
+    ],
+    "summary": "Associação da foto com as leituras de sensores mais próximas (persistida) e estado da sincronização",
+    "operationId": "consultar_associacao_api_fotografias__foto_id__associacao_ambiental_get",
+    "security": [
+     {
+      "UsuarioHumano": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "foto_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Foto Id"
+      }
+     },
+     {
+      "name": "verificar_influx",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "description": "Confere no bucket de metadados os pontos enviados.",
+       "default": false,
+       "title": "Verificar Influx"
+      },
+      "description": "Confere no bucket de metadados os pontos enviados."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {

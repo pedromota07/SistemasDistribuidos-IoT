@@ -20,7 +20,18 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import time
 import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from validar_metadados_influx import ALIAS, BUCKET as BUCKET_METADADOS, ORG as ORG_METADADOS, ambiente_api, subir_influx  # noqa: E402
+
+# Etapa 3: política curta para a prova (a de produção usa 600 s + 60 s de estabilização).
+POLITICA_PROVA = {"TOLERANCIA_ASSOCIACAO_SEGUNDOS": "30", "ESPERA_ESTABILIZACAO_SEGUNDOS": "5",
+                  "CORRELACIONAR_HORARIO_NAVEGADOR": "1"}
+DESTINO_PROVA = {"URL_INFLUX_METADADOS": f"http://{ALIAS}:8086", "ORGANIZACAO_INFLUX_METADADOS": ORG_METADADOS,
+                 "BUCKET_INFLUX_METADADOS": BUCKET_METADADOS, "ARQUIVO_TOKEN_INFLUX_METADADOS": "/run/secrets/influx_metadados_escrita",
+                 "ARQUIVO_TOKEN_INFLUX_METADADOS_LEITURA": "/run/secrets/influx_metadados_leitura"}
 
 RAIZ = Path(__file__).resolve().parents[1]
 PROJETO = os.getenv("COMPOSE_PROJECT_NAME", "sistemasdistribuidos-iot")
@@ -133,14 +144,15 @@ def gerar_amostras():
     return destino
 
 
-def subir(sufixo, banco):
+def subir(sufixo, banco, arquivo_leitura):
     nome_api = f"sdiot-interface-api-{sufixo}"
     nome_web = f"sdiot-interface-web-{sufixo}"
     if docker("network", "inspect", REDE_PROVA, verificar=False).returncode:
         docker("network", "create", REDE_PROVA)
     ambiente = ambiente_de(f"{PROJETO}-auth-api-1")
     ambiente.update(NOME_BANCO_METADADOS=banco, PREFIXO_OBJETOS_FOTOGRAFIAS=f"testes/{sufixo}/originais",
-                    URL_INFLUX_LEITURA="", TOKEN_INFLUX_LEITURA="", BUCKET_FOTOGRAFIAS_PROTEGIDAS="")
+                    URL_INFLUX_LEITURA="", TOKEN_INFLUX_LEITURA="", BUCKET_FOTOGRAFIAS_PROTEGIDAS="",
+                    **POLITICA_PROVA, **DESTINO_PROVA)
     env_api = arquivo_ambiente(f"api-{sufixo}.env", ambiente)
     try:
         docker("run", "-d", "--name", nome_api, "--network", REDE_DADOS, "--env-file", str(env_api),
@@ -149,13 +161,18 @@ def subir(sufixo, banco):
                *segredo("segredo-jwt-usuarios", "segredo_jwt_usuarios"),
                *segredo("seaweed-escrita-fotografias.json", "seaweed_escrita_fotografias"),
                *segredo("seaweed-leitura-fotografias.json", "seaweed_leitura_fotografias"),
+               # A API só audita: recebe apenas o token de LEITURA do bucket de metadados.
+               "-v", f"{caminho_docker(arquivo_leitura)}:/run/secrets/influx_metadados_leitura:ro",
                IMAGEM_API)
     finally:
         env_api.unlink(missing_ok=True)
     docker("network", "connect", REDE_PROVA, nome_api)
     configuracao = (RAIZ / "services/interface-web/nginx/interface-web.conf").read_text(encoding="utf-8")
     conf_prova = DIRETORIO_LOCAL / f"nginx-{sufixo}.conf"
-    conf_prova.write_text(configuracao.replace("server auth-api:8000;", f"server {nome_api}:8000;"), encoding="utf-8")
+    alvo = "server auth-api:8000 resolve;"
+    if alvo not in configuracao:   # falha alta: trocar a sintaxe do upstream não pode passar despercebido
+        raise SystemExit("upstream da interface mudou; ajuste a substituição em validar_interface.py")
+    conf_prova.write_text(configuracao.replace(alvo, f"server {nome_api}:8000 resolve;"), encoding="utf-8")
     docker("run", "-d", "--name", nome_web, "--network", REDE_PROVA, "-p", f"127.0.0.1:{PORTA_PROVA}:8080",
            "--read-only", "--tmpfs", "/tmp", "--security-opt", "no-new-privileges:true", "--memory", "128m",
            "-v", f"{caminho_docker(conf_prova)}:/etc/nginx/conf.d/default.conf:ro", IMAGEM_INTERFACE)
@@ -191,6 +208,31 @@ def rodar_worker(banco):
     return json.loads(linhas[-1]) if linhas else {}
 
 
+def rodar_sincronizador(banco, arquivo_token, arquivo_leitura):
+    """Processo real do sincronizador (--uma-vez): sensores reais (somente leitura) → InfluxDB efêmero."""
+    print("Executando sincronizador de metadados (--uma-vez) no banco de prova…", flush=True)
+    ambiente = {**ambiente_api(), **POLITICA_PROVA, **DESTINO_PROVA, "NOME_BANCO_METADADOS": banco,
+                "HOST_BANCO_METADADOS": "metadata-db", "PYTHONDONTWRITEBYTECODE": "1"}
+    env = arquivo_ambiente("sincronizador.env", ambiente)
+    nome = f"sdiot-sincronizador-prova-{uuid.uuid4().hex[:8]}"
+    try:
+        docker("create", "--name", nome, "--network", f"{PROJETO}_sd-net", "--env-file", str(env), "--read-only",
+               "--tmpfs", "/tmp", "--security-opt", "no-new-privileges:true", "--memory", "256m",
+               *segredo("metadata-app-password", "metadata_app_password"),
+               "-v", f"{caminho_docker(arquivo_token)}:/run/secrets/influx_metadados_escrita:ro",
+               "-v", f"{caminho_docker(arquivo_leitura)}:/run/secrets/influx_metadados_leitura:ro",
+               IMAGEM_API, "python", "-B", "-m", "auth_service.sincronizacao_metadados", "--uma-vez")
+    finally:
+        env.unlink(missing_ok=True)
+    try:
+        docker("network", "connect", REDE_DADOS, nome)
+        resultado = docker("start", "-a", nome, tempo=600)
+    finally:
+        docker("rm", "-f", nome, verificar=False)
+    linhas = [linha for linha in resultado.stdout.splitlines() if linha.startswith("{")]
+    return json.loads(linhas[-1]) if linhas else {}
+
+
 def playwright(fase, credenciais, amostras):
     ambiente = {**os.environ, "URL_INTERFACE": f"http://127.0.0.1:{PORTA_PROVA}",
                 "DIRETORIO_AMOSTRAS": str(amostras), "ARQUIVO_ESTADO_E2E": str(DIRETORIO_LOCAL / "estado-e2e.json"),
@@ -212,21 +254,36 @@ def main():
     preparo = preparar(sufixo, senhas)
     print(f"Banco de prova: {preparo['banco']} · migrações {preparo['migracoes']} · prefixo S3 testes/{sufixo}/", flush=True)
     amostras = gerar_amostras()
-    nome_api, nome_web = subir(sufixo, preparo["banco"])
-    resumo = {"banco": preparo["banco"], "prefixo": f"testes/{sufixo}/originais", "fase1": None, "worker": None, "fase2": None}
+    influx = []
+    tokens, _ = subir_influx(sufixo, influx)
+    arquivo_token = DIRETORIO_LOCAL / f"token-metadados-{sufixo}"
+    arquivo_token.write_text(tokens["escrita"], encoding="utf-8")
+    arquivo_leitura = DIRETORIO_LOCAL / f"token-metadados-leitura-{sufixo}"
+    arquivo_leitura.write_text(tokens["leitura"], encoding="utf-8")
+    nome_api, nome_web = subir(sufixo, preparo["banco"], arquivo_leitura)
+    resumo = {"banco": preparo["banco"], "prefixo": f"testes/{sufixo}/originais", "fase1": None, "worker": None,
+              "sincronizador": None, "fase2": None}
     try:
         aguardar_api(nome_api)
         credenciais = {"E2E_ADMIN_USUARIO": "admin_interface", "E2E_ADMIN_SENHA": senhas["senha_admin"],
                        "E2E_CLIENTE_USUARIO": "cliente_interface", "E2E_CLIENTE_SENHA": senhas["senha_cliente"]}
         resumo["fase1"] = playwright("fase1", credenciais, amostras)
+        fim_fase1 = time.monotonic()
         if resumo["fase1"] == 0:
             resumo["worker"] = rodar_worker(preparo["banco"])
+            # A captura da fase 1 só pode ser associada após captura + tolerância + estabilização (35 s).
+            time.sleep(max(0, 45 - (time.monotonic() - fim_fase1)))
+            resumo["sincronizador"] = rodar_sincronizador(preparo["banco"], arquivo_token, arquivo_leitura)
             resumo["fase2"] = playwright("fase2", credenciais, amostras)
     finally:
         if argumentos.manter:
             print(f"Mantidos: {nome_api}, {nome_web} em http://127.0.0.1:{PORTA_PROVA}", flush=True)
         else:
             docker("rm", "-f", nome_api, nome_web, verificar=False)
+            for nome in influx:
+                docker("rm", "-f", "-v", nome, verificar=False)
+            arquivo_token.unlink(missing_ok=True)
+            arquivo_leitura.unlink(missing_ok=True)
     print(json.dumps(resumo))
     return 0 if resumo["fase1"] == 0 and resumo["fase2"] == 0 else 1
 

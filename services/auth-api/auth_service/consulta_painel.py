@@ -163,19 +163,26 @@ class RepositorioPainel:
         return PaginaFotografias(itens=[item_de_linha(linha) for linha in linhas], proximo_cursor=proximo,
                                  limite=limite, ordenacao=ordenacao, versao_pipeline=self.versao_pipeline)
 
-    def fotografias_no_periodo(self, inicio, fim, limite=LIMITE_FOTOS_HISTORICO):
-        """Fotos com captura confiável no período e fotos sem horário confiável enviadas no período."""
+    def fotografias_no_periodo(self, inicio, fim, limite=LIMITE_FOTOS_HISTORICO, correlacionar_navegador=False):
+        """Fotos com instante de captura utilizável no período e as demais enviadas no período.
+
+        Utilizável = EXIF com fuso; e, se a política permitir, o horário declarado pelo navegador
+        (identificado como tal). As demais são listadas pelo envio, sem correlação.
+        """
         base = self._base()
-        parametros = {"versao": self.versao_pipeline, "inicio": inicio, "fim": fim, "limite": limite + 1}
+        parametros = {"versao": self.versao_pipeline, "inicio": inicio, "fim": fim, "limite": limite + 1,
+                      "navegador": correlacionar_navegador}
+        referencia = ("CASE WHEN capturada_em_utc IS NOT NULL THEN capturada_em_utc "
+                      "WHEN %(navegador)s AND fonte_horario='navegador_declarado' THEN captura_declarada_utc END")
         with self.conexao() as conexao:
             conexao.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             com_horario = conexao.execute(
                 f"SELECT * FROM ({base}) AS fotos WHERE estado_armazenamento='armazenado' "
-                "AND capturada_em_utc >= %(inicio)s AND capturada_em_utc < %(fim)s "
-                "ORDER BY capturada_em_utc, foto_id LIMIT %(limite)s", parametros).fetchall()
+                f"AND {referencia} >= %(inicio)s AND {referencia} < %(fim)s "
+                f"ORDER BY {referencia}, foto_id LIMIT %(limite)s", parametros).fetchall()
             sem_horario = conexao.execute(
                 f"SELECT * FROM ({base}) AS fotos WHERE estado_armazenamento='armazenado' "
-                "AND capturada_em_utc IS NULL AND enviada_em >= %(inicio)s AND enviada_em < %(fim)s "
+                f"AND ({referencia}) IS NULL AND enviada_em >= %(inicio)s AND enviada_em < %(fim)s "
                 "ORDER BY enviada_em, foto_id LIMIT %(limite)s", parametros).fetchall()
         return ([item_de_linha(linha) for linha in com_horario[:limite]], len(com_horario) > limite,
                 [item_de_linha(linha) for linha in sem_horario[:limite]], len(sem_horario) > limite)

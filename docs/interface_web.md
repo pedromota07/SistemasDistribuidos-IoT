@@ -149,7 +149,9 @@ As rotas novas desta etapa são todas de leitura. Nenhuma altera schema, além d
 leitura com o menor |Δt| desde que |Δt| ≤ tolerância; em empate, a leitura anterior à captura. Valores
 nulos são ignorados e nada é interpolado. Fotos `exif_sem_fuso`, `ausente` ou `invalido` nunca são
 correlacionadas, porque o horário de envio não é horário de captura. Fotos `navegador_declarado`
-(câmera da interface) também não, até a política da Etapa 3.
+(câmera da interface) seguem `CORRELACIONAR_HORARIO_NAVEGADOR` (padrão `1`) e são marcadas como
+`declarado_navegador` em `confiabilidade_horario`. A resposta inclui `sincronizacao` (estado da
+associação persistida por foto, na versão de política vigente) e `politica_horario.persistencia`.
 
 ## Fonte de sensores
 

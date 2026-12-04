@@ -7,7 +7,13 @@ import { CartaoSerie } from "../componentes/GraficoSerie";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
 import { seriesPorCampo } from "./Sensores";
 import { formatarDiferenca, formatarInstante, localParaRfc3339, periodoRecente } from "../util/datas";
-import { CAMPO_SENSOR, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo } from "../util/rotulos";
+import { CAMPO_SENSOR, CONFIABILIDADE_HORARIO, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo, rotuloSincronizacao } from "../util/rotulos";
+import type { ItemFotografia } from "../api/tipos";
+
+// Instante usado na correlação: EXIF com fuso ou, identificado, o declarado pelo navegador.
+function instanteCaptura(foto: ItemFotografia) {
+  return foto.capturada_em_utc ?? (foto.fonte_horario === "navegador_declarado" ? foto.captura_declarada_utc ?? null : null);
+}
 
 const TOLERANCIAS = [60, 300, 600, 1800, 3600];
 
@@ -46,7 +52,11 @@ export function HistoricoIntegrado() {
       }),
     ]));
   }, [dados]);
-  const marcas = useMemo(() => (dados?.fotografias ?? []).map((foto) => ({ instante: foto.capturada_em_utc!, rotulo: foto.foto_id.slice(0, 4) })), [dados]);
+  const marcas = useMemo(() => (dados?.fotografias ?? []).flatMap((foto) => {
+    const instante = instanteCaptura(foto);
+    return instante ? [{ instante, rotulo: foto.foto_id.slice(0, 4) }] : [];
+  }), [dados]);
+  const sincronizacao = dados?.sincronizacao;
   const correspondencias = useMemo(() => new Map((dados?.correspondencias ?? []).map((item) => [item.foto_id, item])), [dados]);
   const campos = dados?.sensores.consulta?.campos_consultados ?? [];
   const unidades = dados?.sensores.consulta?.unidades ?? {};
@@ -54,7 +64,9 @@ export function HistoricoIntegrado() {
   return (
     <>
       <Cabecalho titulo="Histórico integrado"
-        descricao="Sensores e fotografias no mesmo período. A correlação usa somente o horário de captura EXIF com fuso." />
+        descricao={dados?.politica_horario?.correlacionar_horario_navegador
+          ? "Sensores e fotografias no mesmo período. A correlação usa o horário EXIF com fuso e o declarado pelo navegador, identificado."
+          : "Sensores e fotografias no mesmo período. A correlação usa somente o horário de captura EXIF com fuso."} />
       <Secao className="mb-4">
         <div className="flex flex-wrap items-end gap-4">
           <SeletorPeriodo inicial={inicial} aoAplicar={definirPeriodo} />
@@ -88,9 +100,9 @@ export function HistoricoIntegrado() {
             </div>
           ))}
 
-          <Secao titulo={`Fotografias com horário de captura confiável (${dados.fotografias.length}${dados.fotografias_truncadas ? "+" : ""})`}>
+          <Secao titulo={`Fotografias com horário de captura utilizável (${dados.fotografias.length}${dados.fotografias_truncadas ? "+" : ""})`}>
             {dados.fotografias.length === 0 ? (
-              <Vazio titulo="Nenhuma fotografia capturada no período" detalhe="Só entram fotos com EXIF de data e fuso (OffsetTimeOriginal)." />
+              <Vazio titulo="Nenhuma fotografia capturada no período" detalhe="Entram fotos com EXIF de data e fuso e, se a política permitir, com horário declarado pelo navegador." />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-sm">
@@ -98,6 +110,7 @@ export function HistoricoIntegrado() {
                     <tr>
                       <th className="pb-2 font-medium">Fotografia</th><th className="pb-2 font-medium">Captura</th>
                       {campos.map((campo) => <th key={campo} className="pb-2 font-medium">{CAMPO_SENSOR[campo] ?? campo}</th>)}
+                      {sincronizacao?.disponivel && <th className="pb-2 font-medium">Associação persistida</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -106,7 +119,12 @@ export function HistoricoIntegrado() {
                       return (
                         <tr key={foto.foto_id} className="align-top">
                           <td className="py-1.5"><Link to={`/fotografias/${foto.foto_id}`} className="font-mono text-xs text-destaque underline">{foto.foto_id.slice(0, 8)}</Link></td>
-                          <td className="py-1.5 text-xs">{formatarInstante(foto.capturada_em_utc)}</td>
+                          <td className="py-1.5 text-xs">
+                            <span className="flex flex-col gap-1">
+                              {formatarInstante(instanteCaptura(foto))}
+                              {foto.fonte_horario === "navegador_declarado" && <Selo rotulo={CONFIABILIDADE_HORARIO.declarado_navegador} />}
+                            </span>
+                          </td>
                           {campos.map((campo) => {
                             const leitura = correspondencia?.leituras[campo];
                             return (
@@ -120,6 +138,12 @@ export function HistoricoIntegrado() {
                               </td>
                             );
                           })}
+                          {sincronizacao?.disponivel && (
+                            <td className="py-1.5 text-xs">
+                              <Selo rotulo={rotuloSincronizacao(sincronizacao.fotos[foto.foto_id]?.estado ?? "nao_enfileirada",
+                                sincronizacao.fotos[foto.foto_id]?.erro_codigo)} />
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

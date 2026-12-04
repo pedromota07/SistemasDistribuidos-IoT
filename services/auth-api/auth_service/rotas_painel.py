@@ -6,8 +6,11 @@ import threading
 import time
 from typing import Annotated, Literal
 
+from dataclasses import replace
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+import psycopg
 
 from auth_service.cliente_influxdb import ConfiguracaoLeitura, ClienteInfluxLeitura, janela_consulta
 from auth_service.consulta_painel import (
@@ -17,6 +20,8 @@ from auth_service.consulta_painel import (
 from auth_service.consulta_sensores import FalhaConsulta, IntervaloConsulta, instante_em_nanos, montar_resposta
 from auth_service.historico_integrado import REGRA_CORRELACAO, correlacionar, nanos_de_datetime
 from auth_service.permissoes import exigir_administrador, exigir_consulta_fotografias, exigir_consulta_sensores
+from auth_service.politica_temporal import ConfiguracaoPoliticaInvalida, PoliticaTemporal, instante_referencia
+from auth_service.sincronizacao_metadados import RepositorioAssociacoes
 
 router = APIRouter(tags=["interface web"])
 registro_log = logging.getLogger("uvicorn.error")
@@ -98,8 +103,16 @@ def historico_integrado(
     except (ValueError, OverflowError):
         raise HTTPException(status_code=422, detail="Datas ou intervalo inválidos; use fuso explícito e janela permitida.") from None
     inicio_dt, fim_dt = instante_parametro(inicio, "inicio"), instante_parametro(fim, "fim")
+    try:
+        politica = PoliticaTemporal.ambiente()
+    except ConfiguracaoPoliticaInvalida:
+        raise HTTPException(status_code=503, detail="Política temporal mal configurada.") from None
+    # Mesma regra de fonte de horário da associação persistida; a tolerância é a pedida na consulta.
+    politica_consulta = replace(politica, tolerancia_segundos=tolerancia_segundos)
     com_horario, com_horario_truncado, sem_horario, sem_horario_truncado = (
-        obter_repositorio_painel().fotografias_no_periodo(inicio_dt, fim_dt))
+        obter_repositorio_painel().fotografias_no_periodo(
+            inicio_dt, fim_dt, correlacionar_navegador=politica.correlacionar_navegador))
+    referencias = {str(foto.foto_id): instante_referencia(foto, politica_consulta) for foto in com_horario}
     identificador = requisicao.state.identificador_consulta
     margem = tolerancia_segundos * 1_000_000_000
     # Leituras até a tolerância fora da janela permitem correlacionar fotos próximas das bordas.
@@ -110,10 +123,11 @@ def historico_integrado(
         configuracao = ConfiguracaoLeitura.ambiente()
         cliente = ClienteInfluxLeitura(configuracao)
         serie, janela = cliente.consultar_serie(intervalo_sensores)
-        # Em períodos densos o gráfico usa médias, mas a correspondência usa
-        # os pontos brutos imediatamente antes e depois de cada captura.
+        # Em períodos densos o gráfico usa médias, mas a correspondência usa os pontos brutos
+        # imediatamente antes e depois do instante de referência de cada foto (política temporal).
         leituras = serie if janela is None else cliente.consultar_vizinhas(
-            [nanos_de_datetime(foto.capturada_em_utc) for foto in com_horario], margem)
+            [nanos_de_datetime(referencia.instante_utc) for referencia in referencias.values()
+             if referencia.utilizavel], margem)
         campos = list(configuracao.campos)
         sensores.update(estado="disponivel", origem=configuracao.origem,
                         consulta=montar_resposta(intervalo_sensores, serie, configuracao, identificador, janela))
@@ -128,9 +142,31 @@ def historico_integrado(
         "fotografias_truncadas": com_horario_truncado,
         "fotografias_sem_horario_confiavel": [item.model_dump(mode="json") for item in sem_horario],
         "fotografias_sem_horario_truncadas": sem_horario_truncado,
-        "correspondencias": correlacionar(com_horario, leituras, campos, tolerancia_segundos) if campos else [],
+        "correspondencias": [
+            {**item, "instante_referencia": utc_texto(referencias[item["foto_id"]].instante_utc),
+             "confiabilidade_horario": referencias[item["foto_id"]].confiabilidade}
+            for item in correlacionar(com_horario, leituras, campos, tolerancia_segundos,
+                                      instante_de=lambda foto: referencias[str(foto.foto_id)].instante_utc)
+        ] if campos else [],
+        "politica_horario": {"correlacionar_horario_navegador": politica.correlacionar_navegador,
+                             "persistencia": politica.descrever()},
+        "sincronizacao": sincronizacao_das_fotos([*com_horario, *sem_horario], politica.versao),
         "identificador_requisicao": identificador,
     }
+
+
+def sincronizacao_das_fotos(fotos, versao_politica):
+    """Estado da associação persistida (versão vigente) de cada foto; ausência é informada como tal."""
+    try:
+        estados = RepositorioAssociacoes().estados([str(foto.foto_id) for foto in fotos], versao_politica)
+    except (psycopg.Error, OSError):
+        return {"disponivel": False, "versao_politica": versao_politica, "fotos": {}}
+    return {"disponivel": True, "versao_politica": versao_politica, "fotos": {
+        str(foto.foto_id): ({"estado": linha["estado"], "erro_codigo": linha["erro_codigo"],
+                             "estado_associacao": linha["estado_associacao"]}
+                            if (linha := estados.get(str(foto.foto_id))) else {"estado": "nao_enfileirada",
+                                                                              "erro_codigo": None, "estado_associacao": None})
+        for foto in fotos}}
 
 
 EstadoComponente = Literal["saudavel", "indisponivel", "nao_configurado", "desconhecido"]

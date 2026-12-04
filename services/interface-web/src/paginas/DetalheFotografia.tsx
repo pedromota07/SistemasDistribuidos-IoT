@@ -7,6 +7,7 @@ import {
   Aviso, Botao, Cabecalho, Carregando, FalhaConsulta, ListaDefinicao, Secao, Selecao, Selo, Vazio,
 } from "../componentes/base";
 import { useArquivoFotografia, useUrlObjeto } from "../componentes/ImagemProtegida";
+import { AssociacaoAmbiental } from "../componentes/AssociacaoAmbiental";
 import { VisualizadorAnalise, corDeteccao } from "../componentes/VisualizadorAnalise";
 import { formatarBytes, formatarHorarioCivil, formatarInstante, formatarInstanteNoDeslocamento, paraCampoLocal } from "../util/datas";
 import {
@@ -78,8 +79,11 @@ export function DetalheFotografia() {
   const versaoAtual = analise.data?.versao_pipeline ?? versao;
   const acompanhando = analise.data && !["concluido", "erro"].includes(analise.data.estado_analise) && analise.data.tarefa;
   const tempoEsgotado = Date.now() - inicioAcompanhamento.current > LIMITE_ACOMPANHAMENTO_MS;
-  const linkHistorico = dadosFoto.capturada_em_utc ? (() => {
-    const centro = new Date(dadosFoto.capturada_em_utc);
+  // EXIF com fuso, ou o horário declarado pelo navegador (identificado como tal no histórico).
+  const capturaReferencia = dadosFoto.capturada_em_utc
+    ?? (dadosFoto.fonte_horario === "navegador_declarado" ? dadosFoto.captura_declarada_utc : null);
+  const linkHistorico = capturaReferencia ? (() => {
+    const centro = new Date(capturaReferencia);
     return `/historico?inicio=${encodeURIComponent(paraCampoLocal(new Date(centro.getTime() - 3 * 3600_000)))}&fim=${encodeURIComponent(paraCampoLocal(new Date(centro.getTime() + 3 * 3600_000)))}`;
   })() : null;
 
@@ -189,12 +193,12 @@ export function DetalheFotografia() {
             </Secao>
           )}
 
+          <AssociacaoAmbiental fotoId={dadosFoto.foto_id} armazenada={armazenada} />
+
           <Secao titulo="Metadados">
             <MetadadosFotografia foto={dadosFoto} orientacao={arquivo.data?.orientacao} />
             {linkHistorico ? (
               <Link to={linkHistorico} className="mt-3 inline-block text-sm text-destaque underline">Sensores em ±3 h da captura</Link>
-            ) : dadosFoto.fonte_horario === "navegador_declarado" ? (
-              <p className="mt-3 text-xs text-slate-500">Horário declarado pelo navegador: a foto não é correlacionada automaticamente com sensores.</p>
             ) : (
               <p className="mt-3 text-xs text-slate-500">Sem horário de captura com fuso: a foto não é correlacionada com sensores.</p>
             )}

@@ -6,6 +6,8 @@ import re
 import psycopg
 
 from auth_service.banco_dados import conectar_banco
+from auth_service.politica_temporal import PoliticaTemporal
+from auth_service.sincronizacao_metadados import RepositorioAssociacoes
 
 COLUNAS_RESERVA = (
     "foto_id", "usuario_id", "chave_objeto", "mime", "tamanho_bytes", "sha256", "largura", "altura",
@@ -53,10 +55,11 @@ class ReferenciaDivergente(Exception):
 
 
 class RepositorioFotografias:
-    def __init__(self, conexao=conectar_banco, versao_pipeline=None):
+    def __init__(self, conexao=conectar_banco, versao_pipeline=None, versao_associacao=None):
         self.conexao = conexao
         self.versao_pipeline = versao_pipeline or versao_pipeline_configurada()
         self.maximo_tentativas = maximo_tentativas_configurado()
+        self.versao_associacao = versao_associacao or PoliticaTemporal.ambiente().versao
 
     def reservar(self, registro):
         colunas = ",".join(COLUNAS_RESERVA)
@@ -106,6 +109,8 @@ class RepositorioFotografias:
                 "ON CONFLICT (foto_id, versao_pipeline) DO NOTHING",
                 (self.versao_pipeline, self.maximo_tentativas, foto_id),
             )
+            # Outbox transacional (Etapa 3): a associação ambiental fica pendente na mesma transação.
+            RepositorioAssociacoes.enfileirar(conexao, foto_id, self.versao_associacao)
             return conexao.execute("SELECT * FROM app.fotografias WHERE foto_id=%s", (foto_id,)).fetchone()
 
     def marcar_erro(self, foto_id, codigo):
