@@ -10,7 +10,8 @@ from auth_service.banco_dados import conectar_banco
 COLUNAS_RESERVA = (
     "foto_id", "usuario_id", "chave_objeto", "mime", "tamanho_bytes", "sha256", "largura", "altura",
     "enviada_em", "fonte_horario", "capturada_em_local", "offset_captura", "capturada_em_utc",
-    "chave_idempotencia", "bucket_objeto",
+    "captura_declarada_utc", "offset_captura_declarada",
+    "chave_idempotencia", "bucket_objeto",   # bucket_objeto permanece por último (lido com .get em reservar)
 )
 
 

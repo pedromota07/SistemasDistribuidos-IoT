@@ -8,7 +8,7 @@ import {
 } from "../componentes/base";
 import { useArquivoFotografia, useUrlObjeto } from "../componentes/ImagemProtegida";
 import { VisualizadorAnalise, corDeteccao } from "../componentes/VisualizadorAnalise";
-import { formatarBytes, formatarHorarioCivil, formatarInstante, paraCampoLocal } from "../util/datas";
+import { formatarBytes, formatarHorarioCivil, formatarInstante, formatarInstanteNoDeslocamento, paraCampoLocal } from "../util/datas";
 import {
   ESTADO_ANALISE, ESTADO_ARMAZENAMENTO, ESTADO_OCR, FONTE_HORARIO, MOTIVO_OCR, descreverCodigo, rotuloVersao,
 } from "../util/rotulos";
@@ -17,8 +17,14 @@ function MetadadosFotografia({ foto, orientacao }: { foto: Fotografia; orientaca
   return (
     <ListaDefinicao itens={[
       ["Identificador", <span className="font-mono text-xs">{foto.foto_id}</span>],
-      ["Captura (UTC convertido)", foto.capturada_em_utc ? formatarInstante(foto.capturada_em_utc) : "—"],
-      ["Captura (EXIF original)", formatarHorarioCivil(foto.capturada_em_local, foto.offset_captura)],
+      ...(foto.fonte_horario === "navegador_declarado" ? [
+        ["Captura (declarada pelo navegador)", <span title="Relógio do aparelho no instante do quadro; sem a proveniência de um EXIF">
+          {formatarInstanteNoDeslocamento(foto.captura_declarada_utc, foto.offset_captura_declarada)}</span>],
+        ["Captura (UTC)", formatarInstante(foto.captura_declarada_utc)],
+      ] as [string, ReactNode][] : [
+        ["Captura (UTC convertido)", foto.capturada_em_utc ? formatarInstante(foto.capturada_em_utc) : "—"],
+        ["Captura (EXIF original)", formatarHorarioCivil(foto.capturada_em_local, foto.offset_captura)],
+      ] as [string, ReactNode][]),
       ["Fonte do horário", <Selo rotulo={FONTE_HORARIO[foto.fonte_horario]} />],
       ["Envio (servidor)", formatarInstante(foto.enviada_em)],
       ["Armazenamento", <Selo rotulo={ESTADO_ARMAZENAMENTO[foto.estado_armazenamento]} />],
@@ -187,6 +193,8 @@ export function DetalheFotografia() {
             <MetadadosFotografia foto={dadosFoto} orientacao={arquivo.data?.orientacao} />
             {linkHistorico ? (
               <Link to={linkHistorico} className="mt-3 inline-block text-sm text-destaque underline">Sensores em ±3 h da captura</Link>
+            ) : dadosFoto.fonte_horario === "navegador_declarado" ? (
+              <p className="mt-3 text-xs text-slate-500">Horário declarado pelo navegador: a foto não é correlacionada automaticamente com sensores.</p>
             ) : (
               <p className="mt-3 text-xs text-slate-500">Sem horário de captura com fuso: a foto não é correlacionada com sensores.</p>
             )}

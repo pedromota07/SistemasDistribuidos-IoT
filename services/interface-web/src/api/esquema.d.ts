@@ -378,13 +378,17 @@ export interface components {
              * Fonte Horario
              * @enum {string}
              */
-            fonte_horario: "exif_com_fuso" | "exif_sem_fuso" | "ausente" | "invalido";
+            fonte_horario: "exif_com_fuso" | "exif_sem_fuso" | "ausente" | "invalido" | "navegador_declarado";
             /** Capturada Em Local */
             capturada_em_local: string | null;
             /** Offset Captura */
             offset_captura: string | null;
             /** Capturada Em Utc */
             capturada_em_utc: string | null;
+            /** Captura Declarada Utc */
+            captura_declarada_utc?: string | null;
+            /** Offset Captura Declarada */
+            offset_captura_declarada?: string | null;
             /**
              * Estado Armazenamento
              * @enum {string}
@@ -437,13 +441,17 @@ export interface components {
              * Fonte Horario
              * @enum {string}
              */
-            fonte_horario: "exif_com_fuso" | "exif_sem_fuso" | "ausente" | "invalido";
+            fonte_horario: "exif_com_fuso" | "exif_sem_fuso" | "ausente" | "invalido" | "navegador_declarado";
             /** Capturada Em Local */
             capturada_em_local: string | null;
             /** Offset Captura */
             offset_captura: string | null;
             /** Capturada Em Utc */
             capturada_em_utc: string | null;
+            /** Captura Declarada Utc */
+            captura_declarada_utc?: string | null;
+            /** Offset Captura Declarada */
+            offset_captura_declarada?: string | null;
             /**
              * Estado Armazenamento
              * @enum {string}
@@ -884,6 +892,8 @@ export interface operations {
             query?: never;
             header?: {
                 "Idempotency-Key"?: string | null;
+                /** @description Somente para quadro capturado pela câmera no navegador: instante do quadro em RFC 3339 com fuso explícito (ex.: 2026-12-02T14:03:21.120-03:00). Registrado como `navegador_declarado`; recusado (422) se o arquivo tiver horário EXIF. */
+                "X-Horario-Captura-Declarado"?: string | null;
             };
             path?: never;
             cookie?: never;

@@ -216,6 +216,11 @@ def utc(valor):
     return None if valor is None else valor.astimezone(timezone.utc)
 
 
+FonteHorario = Literal["exif_com_fuso", "exif_sem_fuso", "ausente", "invalido", "navegador_declarado"]
+CAMPOS_HORARIO_DECLARADO = ("captura_declarada_utc", "offset_captura_declarada")
+CABECALHO_HORARIO_DECLARADO = "X-Horario-Captura-Declarado"
+
+
 class FotografiaPublica(BaseModel):
     foto_id: UUID
     usuario_id: UUID
@@ -225,16 +230,19 @@ class FotografiaPublica(BaseModel):
     largura: int
     altura: int
     enviada_em: datetime
-    fonte_horario: Literal["exif_com_fuso", "exif_sem_fuso", "ausente", "invalido"]
+    fonte_horario: FonteHorario
     capturada_em_local: datetime | None
     offset_captura: str | None
     capturada_em_utc: datetime | None
+    # Instante declarado pelo navegador no momento do quadro (só fonte navegador_declarado).
+    captura_declarada_utc: datetime | None = None
+    offset_captura_declarada: str | None = None
     estado_armazenamento: Literal["reservado", "armazenado", "erro"]
     estado_analise: Literal["pendente", "processando", "concluido", "erro"]
     versao_objeto: str | None = None
     arquivo: str
 
-    @field_serializer("enviada_em", "capturada_em_utc")
+    @field_serializer("enviada_em", "capturada_em_utc", "captura_declarada_utc")
     def serializar_utc(self, valor):
         return None if valor is None else utc(valor).isoformat().replace("+00:00", "Z")
 
@@ -245,6 +253,7 @@ class FotografiaPublica(BaseModel):
 
     @classmethod
     def de_registro(cls, registro):
-        return cls(**{campo: registro[campo] for campo in cls.model_fields if campo not in ("arquivo", "versao_objeto")},
-                   versao_objeto=registro.get("versao_objeto"),
+        opcionais = ("arquivo", "versao_objeto", *CAMPOS_HORARIO_DECLARADO)
+        return cls(**{campo: registro[campo] for campo in cls.model_fields if campo not in opcionais},
+                   **{campo: registro.get(campo) for campo in ("versao_objeto", *CAMPOS_HORARIO_DECLARADO)},
                    arquivo=f"/api/fotografias/{registro['foto_id']}/arquivo")

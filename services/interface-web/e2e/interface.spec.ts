@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -39,6 +39,7 @@ test.describe("@fase1 antes da análise", () => {
     const cabecalhos = resposta!.headers();
     expect(cabecalhos["content-security-policy"]).toContain("default-src 'self'");
     expect(cabecalhos["x-frame-options"]).toBe("DENY");
+    expect(cabecalhos["permissions-policy"]).toBe("camera=(self), microphone=(), geolocation=()");
     await page.getByLabel("Usuário").fill(ADMIN.usuario);
     await page.getByLabel("Senha").fill("senha-incorreta");
     await page.getByRole("button", { name: "Entrar" }).click();
@@ -71,11 +72,13 @@ test.describe("@fase1 antes da análise", () => {
 
     await page.getByRole("link", { name: /Fotografias/ }).click();
     await expect(page.getByText("Nenhuma fotografia encontrada")).toBeVisible();
-    await page.getByRole("button", { name: /Enviar fotografias/ }).click();
-    const envio = page.getByRole("dialog");
-    await envio.getByLabel("Selecionar arquivos").setInputFiles([
+    await expect(page.getByRole("button", { name: /Capturar foto/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Selecionar arquivos/ })).toBeVisible();
+    // O botão abre o seletor nativo; o Playwright entrega os arquivos diretamente ao campo.
+    await page.getByLabel("Arquivos de fotografia").setInputFiles([
       path.join(AMOSTRAS, "casa.jpg"), path.join(AMOSTRAS, "casa_orientacao6_exif_fuso.jpg"), path.join(AMOSTRAS, "invalido.gif"),
     ]);
+    const envio = page.getByRole("dialog");
     await expect(envio.getByText("Formato não aceito. Envie JPEG ou PNG.")).toBeVisible();
     await envio.getByRole("button", { name: "Enviar", exact: true }).click();
     await expect(envio.getByText("Enviada")).toHaveCount(2, { timeout: 60_000 });
@@ -94,7 +97,8 @@ test.describe("@fase1 antes da análise", () => {
     await expect(page.getByRole("link", { name: /Usuários/ })).toHaveCount(0);
     await page.getByRole("link", { name: /Fotografias/ }).click();
     await expect(page.locator("main ul > li")).toHaveCount(2);
-    await expect(page.getByRole("button", { name: /Enviar fotografias/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Capturar foto/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Selecionar arquivos/ })).toHaveCount(0);
     await page.getByRole("link", { name: /Sensores/ }).click();
     await expect(page.getByText("Origem dos sensores não configurada.")).toBeVisible();
   });
@@ -124,6 +128,59 @@ test.describe("@fase1 antes da análise", () => {
     await page.getByLabel("Senha").fill(CLIENTE.senha);
     await page.getByRole("button", { name: "Entrar" }).click();
     await expect(page.getByRole("heading", { name: `Fotografia ${fotos.casa.slice(0, 8)}` })).toBeVisible();
+  });
+
+  test("câmera: celular captura e envia; notebook vê a foto sem recarregar", async ({ browser }) => {
+    const base = { baseURL: process.env.URL_INTERFACE ?? "http://127.0.0.1:8090", locale: "pt-BR", timezoneId: "America/Sao_Paulo" };
+    // Notebook: cliente com a galeria aberta. Celular: administrador com tela de telefone e câmera simulada.
+    const notebook = await browser.newContext(base);
+    const celular = await browser.newContext({ ...devices["Pixel 7"], ...base, permissions: ["camera"] });
+    try {
+      const galeria = await notebook.newPage();
+      await entrar(galeria, CLIENTE, "/fotografias");
+      await expect(galeria.locator("main ul > li")).toHaveCount(2);
+
+      const page = await celular.newPage();
+      await entrar(page, ADMIN, "/fotografias");
+      const antesDaCaptura = Date.now();
+      await page.getByRole("button", { name: "Capturar foto" }).click();
+      const captura = page.getByRole("dialog", { name: "Capturar foto" });
+      await expect(captura.getByLabel("Imagem da câmera")).toBeVisible();
+      await expect(captura.getByRole("button", { name: "Fotografar" })).toBeEnabled();
+      // Diálogo ocupa a tela do telefone sem rolagem horizontal.
+      const caixa = await captura.boundingBox();
+      const tela = page.viewportSize()!;
+      expect(caixa!.width).toBeLessThanOrEqual(tela.width + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await captura.getByRole("button", { name: "Fotografar" }).click();
+      await expect(captura.getByRole("img", { name: "Pré-visualização da fotografia" })).toBeVisible();
+      // Trilhas encerradas: nenhum <video> com fluxo ativo após a captura.
+      expect(await page.evaluate(() => document.querySelectorAll("video").length)).toBe(0);
+      await expect(captura.getByText(/relógio deste aparelho/)).toBeVisible();
+      await captura.getByRole("button", { name: "Enviar fotografia" }).click();
+      await expect(captura.getByText("Fotografia enviada", { exact: true })).toBeVisible({ timeout: 60_000 });
+      const link = captura.getByRole("link", { name: "Acompanhar análise" });
+      const fotoId = (await link.getAttribute("href"))!.split("/").pop()!;
+      const estado = lerEstado();
+      writeFileSync(ESTADO, JSON.stringify({ fotos: { ...estado.fotos, captura: fotoId } }));
+
+      // Sincronização: aparece no notebook pelo polling, sem recarregar a página.
+      await expect(galeria.locator("main ul > li")).toHaveCount(3, { timeout: 45_000 });
+      await expect(galeria.locator("main ul > li").first().getByText("· navegador")).toBeVisible();
+
+      // Metadados de origem e instante corretos (horário do quadro, não do recebimento).
+      await link.click();
+      const metadados = page.locator("section").filter({ hasText: "Metadados" });
+      await expect(metadados.getByText("Declarado pelo navegador", { exact: true }).first()).toBeVisible();
+      await expect(metadados.getByText("Captura (declarada pelo navegador)", { exact: true }).first()).toBeVisible();
+      const textoCaptura = await metadados.getByText(/\(UTC-03:00\)$/).first().textContent();
+      const [dia, mes, ano, hora, minuto, segundo] = textoCaptura!.match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})/)!.slice(1).map(Number);
+      const instante = Date.UTC(ano, mes - 1, dia, hora + 3, minuto, segundo);
+      expect(Math.abs(instante - antesDaCaptura)).toBeLessThan(120_000);
+      await expect(metadados.getByText(/não é correlacionada automaticamente/).first()).toBeVisible();
+    } finally {
+      await Promise.all([notebook.close(), celular.close()]);
+    }
   });
 });
 
@@ -195,6 +252,15 @@ test.describe("@fase2 após a análise", () => {
     await irPara(page, "/historico?inicio=2026-11-20T06:00&fim=2026-11-20T12:00");
     await expect(page.getByText("Origem dos sensores não configurada")).toBeVisible();
     await expect(page.getByRole("link", { name: fotos.rotacionada.slice(0, 8) })).toBeVisible();
+  });
+
+  test("captura pela câmera processada pelo worker real", async () => {
+    const { fotos } = lerEstado();
+    const page = admin;
+    await irPara(page, `/fotografias/${fotos.captura}`);
+    await expect(page.locator("section").filter({ hasText: "Análise" }).getByText("Concluída").first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Detecções \(\d+\)/ })).toBeVisible();
+    await expect(page.locator("section").filter({ hasText: "Metadados" }).getByText("Declarado pelo navegador", { exact: true }).first()).toBeVisible();
   });
 
   test("galeria por captura e visão geral refletem o banco", async () => {

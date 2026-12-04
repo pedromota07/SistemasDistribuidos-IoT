@@ -4,7 +4,9 @@ from typing import Annotated
 from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from auth_service.fotografias import FotografiaPublica, FalhaFotografia, ler_fotografia_multipart
+from auth_service.fotografias import (
+    CABECALHO_HORARIO_DECLARADO, FotografiaPublica, FalhaFotografia, ler_fotografia_multipart,
+)
 from auth_service.permissoes import exigir_administrador, exigir_consulta_fotografias
 from auth_service.servico_fotografias import obter_servico_fotografias
 from auth_service.consulta_analises import AnalisePublica, obter_repositorio_analises
@@ -25,11 +27,18 @@ ESQUEMA_ENVIO_FOTOGRAFIA = {"requestBody": {"required": True, "content": {"multi
 async def enviar_fotografia(
     requisicao: Request, resposta: Response, administrador=Depends(exigir_administrador),
     chave_idempotencia: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    horario_declarado: Annotated[str | None, Header(
+        alias=CABECALHO_HORARIO_DECLARADO,   # tamanho e formato validados no serviço (erro com código próprio)
+        description="Somente para quadro capturado pela câmera no navegador: instante do quadro em RFC 3339 "
+                    "com fuso explícito (ex.: 2026-12-02T14:03:21.120-03:00). Registrado como "
+                    "`navegador_declarado`; recusado (422) se o arquivo tiver horário EXIF.",
+    )] = None,
 ):
     # A autenticação/autorização já ocorreu: o corpo só é lido para administradores.
     envio = await ler_fotografia_multipart(requisicao)
     servico = obter_servico_fotografias()
-    registro, criado = await run_in_threadpool(servico.enviar, administrador, envio, chave_idempotencia)
+    registro, criado = await run_in_threadpool(servico.enviar, administrador, envio, chave_idempotencia,
+                                               horario_declarado)
     resposta.status_code = 201 if criado else 200
     resposta.headers["Location"] = f"/api/fotografias/{registro['foto_id']}"
     return FotografiaPublica.de_registro(registro)

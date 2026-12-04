@@ -3,7 +3,7 @@
 Nada é apagado: o banco de prova, as linhas e os objetos permanecem como evidência.
 Modo `verificar <banco> <foto_id> <sha256>` confere persistência após reinício.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 from io import BytesIO
 import json
@@ -306,6 +306,68 @@ class TestIntegracaoFotografias(unittest.TestCase):
                 "enviada_em,fonte_horario,capturada_em_utc) VALUES (%s,%s,%s,'image/jpeg',1,%s,1,1,now(),'ausente',now())",
                 (novo, linha["usuario_id"], f"{self.prefixo}/{linha['usuario_id']}/{novo}.jpg", "0" * 64))
         self.assertEqual(self.linha(foto_id)["estado_armazenamento"], "armazenado")
+
+    def test_10_captura_navegador_migracao_008_e_restricoes(self):
+        """Etapa 2: horário declarado pelo navegador em colunas próprias, imutável e coerente."""
+        admin = self.entrar("admin_fotos")
+        conteudo = gerar_imagem("JPEG", tamanho=(128, 96))
+        agora = datetime.now(timezone.utc).replace(microsecond=250000)
+        declarado = agora.astimezone(timezone(timedelta(hours=-3))).isoformat(timespec="milliseconds")
+        chave = {"Idempotency-Key": "captura-" + uuid.uuid4().hex}
+        cabecalho = {**admin, "X-Horario-Captura-Declarado": declarado, **chave}
+        resposta = self.enviar(conteudo, "captura-camera.jpg", "image/jpeg", cabecalho)
+        self.assertEqual(resposta.status_code, 201)
+        dados = resposta.json()
+        linha = self.linha(dados["foto_id"])
+        self.assertEqual((linha["fonte_horario"], linha["offset_captura_declarada"]), ("navegador_declarado", "-03:00"))
+        self.assertEqual(linha["captura_declarada_utc"], agora)
+        self.assertIsNone(linha["capturada_em_utc"])
+        armazenado, _ = self.objeto(linha["chave_objeto"])
+        self.assertEqual(hashlib.sha256(armazenado).hexdigest(), linha["sha256"])
+        self.assertEqual(armazenado, conteudo)
+        # Repetição idempotente devolve o original; horário diferente é recusado sem alterar a linha.
+        self.assertEqual(self.enviar(conteudo, "captura-camera.jpg", "image/jpeg", cabecalho).status_code, 200)
+        outro = {**cabecalho, "X-Horario-Captura-Declarado": (agora - timedelta(seconds=5)).isoformat()}
+        self.assertEqual(self.enviar(conteudo, "captura-camera.jpg", "image/jpeg", outro).status_code, 409)
+        self.assertEqual(self.linha(dados["foto_id"]), linha)
+        # EXIF + declaração: contraditório, nada é reservado.
+        with conectar_banco() as conexao:
+            antes = conexao.execute("SELECT count(*) AS n FROM app.fotografias").fetchone()["n"]
+        contraditorio = self.enviar(gerar_imagem("JPEG", {0x9003: "2026:01:01 21:30:00", 0x9011: "-03:00"}),
+                                    "a.jpg", "image/jpeg", {**admin, "X-Horario-Captura-Declarado": declarado})
+        self.assertEqual((contraditorio.status_code, contraditorio.json()["detail"]["codigo"]),
+                         (422, "horario_captura_contraditorio"))
+        with conectar_banco() as conexao:
+            self.assertEqual(conexao.execute("SELECT count(*) AS n FROM app.fotografias").fetchone()["n"], antes)
+            privilegios = conexao.execute(
+                "SELECT has_column_privilege('app.fotografias','captura_declarada_utc','UPDATE') AS alterar_utc, "
+                "has_column_privilege('app.fotografias','offset_captura_declarada','UPDATE') AS alterar_offset").fetchone()
+            self.assertTrue(not any(privilegios.values()))
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege), conectar_banco() as conexao:
+            conexao.execute("UPDATE app.fotografias SET captura_declarada_utc=now() WHERE foto_id=%s", (dados["foto_id"],))
+        # Restrições do banco: fonte, colunas de EXIF e colunas declaradas precisam ser coerentes.
+        base = ("INSERT INTO app.fotografias(foto_id,usuario_id,chave_objeto,mime,tamanho_bytes,sha256,largura,altura,"
+                "enviada_em,fonte_horario,capturada_em_local,offset_captura,capturada_em_utc,captura_declarada_utc,"
+                "offset_captura_declarada) VALUES (%s,%s,%s,'image/jpeg',1,%s,1,1,now(),%s,%s,%s,%s,%s,%s)")
+        incoerentes = [
+            ("navegador_declarado", None, None, None, None, None),                       # sem instante declarado
+            ("navegador_declarado", None, None, None, agora, None),                      # sem offset
+            ("navegador_declarado", None, None, agora, agora, "-03:00"),                 # declarado como EXIF
+            ("ausente", None, None, None, agora, "-03:00"),                              # declarado sem a fonte
+            ("navegador_declarado", None, None, None, agora, "-3h"),                     # offset malformado
+            ("relogio_servidor", None, None, None, None, None),                          # fonte desconhecida
+        ]
+        for valores in incoerentes:
+            with self.subTest(valores=valores[0]), self.assertRaises(psycopg.errors.CheckViolation), conectar_banco() as conexao:
+                novo = uuid.uuid4()
+                conexao.execute(base, (novo, linha["usuario_id"], f"{self.prefixo}/{linha['usuario_id']}/{novo}.jpg",
+                                       "0" * 64, *valores))
+        with conectar_banco() as conexao:
+            restricoes = {r["conname"] for r in conexao.execute(
+                "SELECT conname FROM pg_constraint WHERE conrelid='app.fotografias'::regclass AND contype='c'").fetchall()}
+        self.assertIn("fotografia_fonte_horario_valida", restricoes)
+        self.assertIn("fotografia_captura_declarada_consistente", restricoes)
+        self.assertNotIn("fotografias_fonte_horario_check", restricoes)
 
 
 def verificar(nome_banco, foto_id, resumo_esperado):

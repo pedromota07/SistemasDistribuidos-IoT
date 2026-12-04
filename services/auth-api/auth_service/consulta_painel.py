@@ -14,6 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, field_serializer
 
 from auth_service.banco_dados import conectar_banco
+from auth_service.fotografias import CAMPOS_HORARIO_DECLARADO, FonteHorario
 from auth_service.repositorio_fotografias import versao_pipeline_configurada
 
 EstadoArmazenamento = Literal["reservado", "armazenado", "erro"]
@@ -27,7 +28,8 @@ ESTADO_ANALISE_VERSAO = (
 )
 COLUNAS_PUBLICAS = (
     "f.foto_id, f.usuario_id, f.mime, f.tamanho_bytes, f.largura, f.altura, f.enviada_em, f.fonte_horario, "
-    "f.capturada_em_local, f.offset_captura, f.capturada_em_utc, f.estado_armazenamento"
+    "f.capturada_em_local, f.offset_captura, f.capturada_em_utc, f.captura_declarada_utc, f.offset_captura_declarada, "
+    "f.estado_armazenamento"
 )
 
 
@@ -66,10 +68,12 @@ class ItemFotografia(BaseModel):
     largura: int
     altura: int
     enviada_em: datetime
-    fonte_horario: Literal["exif_com_fuso", "exif_sem_fuso", "ausente", "invalido"]
+    fonte_horario: FonteHorario
     capturada_em_local: datetime | None
     offset_captura: str | None
     capturada_em_utc: datetime | None
+    captura_declarada_utc: datetime | None = None
+    offset_captura_declarada: str | None = None
     estado_armazenamento: EstadoArmazenamento
     estado_analise: EstadoAnalise
     quantidade_deteccoes: int | None
@@ -77,7 +81,7 @@ class ItemFotografia(BaseModel):
     versoes_disponiveis: list[str]
     arquivo: str
 
-    @field_serializer("enviada_em", "capturada_em_utc")
+    @field_serializer("enviada_em", "capturada_em_utc", "captura_declarada_utc")
     def serializar_utc(self, valor):
         return utc_texto(valor)
 
@@ -95,7 +99,9 @@ class PaginaFotografias(BaseModel):
 
 
 def item_de_linha(linha):
-    return ItemFotografia(**{chave: linha[chave] for chave in ItemFotografia.model_fields if chave != "arquivo"},
+    return ItemFotografia(**{chave: linha[chave] for chave in ItemFotografia.model_fields
+                             if chave != "arquivo" and chave not in CAMPOS_HORARIO_DECLARADO},
+                          **{chave: linha.get(chave) for chave in CAMPOS_HORARIO_DECLARADO},
                           arquivo=f"/api/fotografias/{linha['foto_id']}/arquivo")
 
 

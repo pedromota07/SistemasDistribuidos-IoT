@@ -21,6 +21,9 @@ from auth_service.armazenamento_fotografias import (
     ArmazenamentoFotografias, ConfiguracaoArmazenamento, ObjetoExistente,
 )
 from auth_service.fotografias import FalhaFotografia, validar_chave_idempotencia, validar_imagem
+from auth_service.horario_captura import (
+    HorarioDeclaradoInvalido, combinar_horario, interpretar_horario_declarado, verificar_plausibilidade,
+)
 from auth_service.repositorio_fotografias import ReferenciaDivergente, ReservaDuplicada, obter_repositorio_fotografias
 
 registro_log = logging.getLogger("uvicorn.error")
@@ -32,28 +35,44 @@ class ServicoFotografias:
         self.armazenamento = armazenamento
         self.relogio = relogio
 
-    def enviar(self, usuario, envio, chave_idempotencia=None):
-        """Devolve (registro, criado). `criado=False` indica repetição idempotente."""
+    def enviar(self, usuario, envio, chave_idempotencia=None, horario_declarado=None):
+        """Devolve (registro, criado). `criado=False` indica repetição idempotente.
+
+        `horario_declarado`: texto RFC 3339 opcional informado pelo navegador para um quadro
+        capturado pela câmera. É validado aqui e nunca substitui um horário EXIF.
+        """
         chave_idempotencia = validar_chave_idempotencia(chave_idempotencia)
         imagem = validar_imagem(envio)
+        try:
+            declarado = None if horario_declarado is None else interpretar_horario_declarado(horario_declarado)
+            horario = combinar_horario(imagem.horario, declarado)
+        except HorarioDeclaradoInvalido as falha:
+            raise FalhaFotografia(falha.codigo, 422) from None
         conteudo = envio.conteudo
         resumo = hashlib.sha256(conteudo).hexdigest()
         usuario_id = str(usuario["identificador"])
         if chave_idempotencia:
             existente = self.repositorio.obter_por_idempotencia(usuario_id, chave_idempotencia)
             if existente:
-                return self._repetir(existente, conteudo, resumo), False
+                return self._repetir(existente, conteudo, resumo, horario), False
+        recebido_em = self.relogio()
+        if declarado is not None:
+            try:
+                verificar_plausibilidade(declarado, recebido_em)
+            except HorarioDeclaradoInvalido as falha:
+                raise FalhaFotografia(falha.codigo, 422) from None
         foto_id = str(uuid.uuid4())
-        horario = imagem.horario
         registro = {
             "foto_id": foto_id, "usuario_id": usuario_id,
             "chave_objeto": self.armazenamento.montar_chave(usuario_id, foto_id, imagem.extensao),
             "mime": imagem.mime, "tamanho_bytes": len(conteudo), "sha256": resumo,
             "largura": imagem.largura, "altura": imagem.altura,
             # Instante de recebimento pelo servidor; NUNCA usado como horário de captura.
-            "enviada_em": self.relogio(),
+            "enviada_em": recebido_em,
             "fonte_horario": horario.fonte_horario, "capturada_em_local": horario.capturada_em_local,
             "offset_captura": horario.offset_captura, "capturada_em_utc": horario.capturada_em_utc,
+            "captura_declarada_utc": horario.captura_declarada_utc,
+            "offset_captura_declarada": horario.offset_captura_declarada,
             "chave_idempotencia": chave_idempotencia,
             "bucket_objeto": self.armazenamento.configuracao.bucket_protegido,
         }
@@ -63,11 +82,16 @@ class ServicoFotografias:
             existente = self.repositorio.obter_por_idempotencia(usuario_id, chave_idempotencia)
             if existente is None:
                 raise FalhaFotografia("inconsistencia_interna", 500) from None
-            return self._repetir(existente, conteudo, resumo), False
+            return self._repetir(existente, conteudo, resumo, horario), False
         return self._armazenar(reservado, conteudo), True
 
-    def _repetir(self, existente, conteudo, resumo):
+    def _repetir(self, existente, conteudo, resumo, horario):
         if existente["sha256"] != resumo or existente["tamanho_bytes"] != len(conteudo):
+            raise FalhaFotografia("idempotencia_conflitante", 409, foto_id=existente["foto_id"])
+        # Mesmos bytes, mas outra informação temporal: o registro original prevalece e a
+        # divergência é recusada em vez de ignorada (os metadados de origem são imutáveis).
+        if (existente["fonte_horario"], existente.get("captura_declarada_utc"), existente.get("offset_captura_declarada")) != (
+                horario.fonte_horario, horario.captura_declarada_utc, horario.offset_captura_declarada):
             raise FalhaFotografia("idempotencia_conflitante", 409, foto_id=existente["foto_id"])
         if existente["estado_armazenamento"] == "armazenado":
             return self._validar_armazenada(existente)

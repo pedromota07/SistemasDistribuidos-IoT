@@ -34,6 +34,10 @@ export interface FiltrosFotografias {
   fim?: string;
 }
 
+// Galeria compartilhada entre aparelhos: polling moderado só com a aba visível
+// (o TanStack Query suspende o intervalo em segundo plano) e nova consulta ao voltar à aba.
+export const INTERVALO_GALERIA_MS = 15_000;
+
 export function useFotografias(filtros: FiltrosFotografias, limite = 24) {
   return useInfiniteQuery({
     queryKey: ["fotografias", filtros, limite],
@@ -44,13 +48,21 @@ export function useFotografias(filtros: FiltrosFotografias, limite = 24) {
     initialPageParam: null as string | null,
     getNextPageParam: (ultima) => ultima.proximo_cursor,
     placeholderData: keepPreviousData,
+    refetchInterval: (consulta) => (consulta.state.error ? false : INTERVALO_GALERIA_MS),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   });
 }
+
+export const INTERVALO_ARMAZENAMENTO_MS = 4000;
 
 export function useFotografia(fotoId: string) {
   return useQuery({
     queryKey: ["fotografia", fotoId],
     queryFn: () => requisitarJson<Fotografia>(`/api/fotografias/${fotoId}`),
+    // Enviada há pouco por outro aparelho: acompanha até o armazenamento ser confirmado (ou falhar).
+    refetchInterval: (consulta) => (consulta.state.data?.estado_armazenamento === "reservado" ? INTERVALO_ARMAZENAMENTO_MS : false),
   });
 }
 

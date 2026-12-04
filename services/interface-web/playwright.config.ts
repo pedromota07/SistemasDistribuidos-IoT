@@ -16,5 +16,8 @@ export default defineConfig({
     locale: "pt-BR",
     timezoneId: "America/Sao_Paulo",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // Câmera simulada pelo Chromium (padrão de teste sintético): a captura é automatizada sem webcam física.
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], launchOptions: {
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+  } } }],
 });

@@ -50,6 +50,25 @@ export function localParaRfc3339(valor: string) {
   return `${ajustada.toISOString().slice(0, 19)}${deslocamentoTexto(data)}`;
 }
 
+/** Instante do relógio do aparelho em RFC 3339 com milissegundos e deslocamento local explícito. */
+export function instanteLocalRfc3339(data: Date) {
+  const ajustada = new Date(data.getTime() - data.getTimezoneOffset() * 60000);
+  return `${ajustada.toISOString().slice(0, 23)}${deslocamentoTexto(data)}`;
+}
+
+/** Instante UTC exibido no horário civil de um deslocamento informado: "02/12/2026 14:03:21 (UTC-03:00)". */
+export function formatarInstanteNoDeslocamento(instante: string | null | undefined, offset: string | null | undefined) {
+  if (!instante) return "—";
+  const correspondencia = /^([+-])(\d{2}):(\d{2})$/.exec(offset ?? "");
+  const data = new Date(instante);
+  if (!correspondencia || Number.isNaN(data.getTime())) return formatarInstante(instante);
+  const minutos = (Number(correspondencia[2]) * 60 + Number(correspondencia[3])) * (correspondencia[1] === "-" ? -1 : 1);
+  const civil = new Date(data.getTime() + minutos * 60000).toISOString();
+  const [dia, hora] = civil.split("T");
+  const [ano, mes, diaMes] = dia.split("-");
+  return `${diaMes}/${mes}/${ano} ${hora.slice(0, 8)} (UTC${offset})`;
+}
+
 /** Date → valor de <input type="datetime-local"> no horário local. */
 export function paraCampoLocal(data: Date) {
   const ajustada = new Date(data.getTime() - data.getTimezoneOffset() * 60000);

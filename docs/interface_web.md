@@ -75,8 +75,11 @@ O Nginx serve o build e encaminha `/api/`, `/autenticacao/`, `/usuarios` e `/hea
 mesma origem, então não há CORS. `/docs`, `/redoc` e `/openapi.json` devolvem 404 pela interface e
 continuam disponíveis pela porta direta da API. No endereço privado, o Tailscale encaminha essas
 rotas diretamente para a API. O Nginx envia CSP restritiva (`script-src 'self'`,
-`connect-src 'self'`, `img-src 'self' blob: data:`), `X-Frame-Options: DENY`, `nosniff` e
-`Referrer-Policy: no-referrer`. O corpo de envio é limitado a 9 MiB, para comportar um arquivo de
+`connect-src 'self'`, `img-src 'self' blob: data:`), `X-Frame-Options: DENY`, `nosniff`,
+`Referrer-Policy: no-referrer` e `Permissions-Policy: camera=(self), microphone=(), geolocation=()`
+(câmera liberada só para a própria origem, inclusive no documento HTML, para a captura de fotos).
+`getUserMedia` exige contexto seguro: funciona pela URL HTTPS do Tailscale e por `127.0.0.1`/`localhost`,
+nunca por HTTP em outro endereço. O corpo de envio é limitado a 9 MiB, para comportar um arquivo de
 8 MiB mais o multipart.
 
 ### Sessão
@@ -94,8 +97,9 @@ exigiria cookie HttpOnly + proteção CSRF na API, o que fica para uma etapa pr�
 | Login | todos | Validação local igual à da API, mensagens de 401/429 | `POST /autenticacao/entrar`, `GET /usuarios/eu` |
 | Visão geral | todos | Contagens reais por estado, fonte do horário, origem dos sensores, últimas tarefas | `GET /api/painel/resumo` |
 | Sensores | todos | Período em horário local (enviado em RFC 3339 com fuso), um gráfico por campo, tabela paginada, CSV, origem, unidades confirmadas ou não, atualização manual ou a cada 1 ou 5 min | `GET /api/sensores/leituras` |
-| Fotografias | todos | Galeria com cursor, filtros de estado e período, ordenação por envio ou captura; miniaturas baixadas só quando entram na tela | `GET /api/fotografias`, `.../arquivo` |
-| Envio | administrador | Vários arquivos, validação local (JPEG/PNG, até 8 MiB), progresso real do upload, `Idempotency-Key` por arquivo, envio sequencial | `POST /api/fotografias` |
+| Fotografias | todos | Galeria com cursor, filtros de estado e período, ordenação por envio ou captura; miniaturas baixadas só quando entram na tela; atualização automática a cada 15 s com a aba visível e ao voltar à aba (fotos enviadas por outro aparelho, armazenamento e análise) | `GET /api/fotografias`, `.../arquivo` |
+| Capturar foto | administrador | Câmera do notebook ou do celular (`getUserMedia`, traseira preferida), pré-visualização, Fotografar novamente / Enviar fotografia / Cancelar, progresso, nova tentativa com a mesma chave; alternativa nativa `input capture` quando a câmera pela página não está disponível | `POST /api/fotografias` (+ `X-Horario-Captura-Declarado`) |
+| Selecionar arquivos | administrador | Abre o seletor do sistema (galeria do celular); vários arquivos; validação local pelos bytes (JPEG/PNG, até 8 MiB, HEIC/HEIF recusado com instrução), progresso real, `Idempotency-Key` por arquivo, envio sequencial | `POST /api/fotografias` |
 | Detalhe | todos | Imagem com caixas YOLO, escore, OCR por região e da imagem, motivo de OCR não executado, tarefa, tentativas e erro, troca de versão do pipeline, metadados de captura e envio, download do original | `GET /api/fotografias/{id}`, `.../analise`, `.../arquivo` |
 | Histórico integrado | todos | Gráficos com marcas nos horários de captura, tabela foto × leitura com a diferença de tempo, fotos sem horário confiável à parte | `GET /api/historico-integrado` |
 | Usuários | administrador | Lista com filtros, criação, ativação/desativação e troca de papel com confirmação; a própria conta não pode ser alterada | `GET/POST /usuarios`, `PATCH /usuarios/{id}` |
@@ -110,6 +114,7 @@ identificador da requisição, para rastreio nos logs.
 
 - Todos os instantes vêm da API em UTC e são exibidos no fuso do navegador, com o deslocamento ao lado (`20/11/2026 09:00:00 (UTC-03:00)`).
 - A captura vem do EXIF: com fuso, aparece convertida e também como horário civil original; sem fuso, aparece como horário civil com o aviso "fuso não informado", sem conversão.
+- Fotos tiradas pela câmera da interface mostram a captura "declarada pelo navegador" (relógio do aparelho no instante do quadro, no fuso do aparelho), com a fonte "Declarado pelo navegador". Não são correlacionadas automaticamente com sensores.
 - Envio (`enviada_em`, servidor) e processamento (`concluido_em` da tarefa) aparecem separados da captura.
 
 ### Caixas YOLO e orientação EXIF
@@ -143,7 +148,8 @@ As rotas novas desta etapa são todas de leitura. Nenhuma altera schema, além d
 **Regra de correlação (histórico):** para cada foto com `capturada_em_utc` e cada campo, vale a
 leitura com o menor |Δt| desde que |Δt| ≤ tolerância; em empate, a leitura anterior à captura. Valores
 nulos são ignorados e nada é interpolado. Fotos `exif_sem_fuso`, `ausente` ou `invalido` nunca são
-correlacionadas, porque o horário de envio não é horário de captura.
+correlacionadas, porque o horário de envio não é horário de captura. Fotos `navegador_declarado`
+(câmera da interface) também não, até a política da Etapa 3.
 
 ## Fonte de sensores
 
@@ -172,9 +178,9 @@ A interface rotula essa origem como "Simulada (InfluxDB local)".
 
 | Comando | O que cobre |
 | --- | --- |
-| `npm test` (em `services/interface-web`) | 16 testes Vitest + Testing Library: orientação EXIF e transformação de caixas (1, 3, 6, 8), datas e fuso, cliente HTTP (token em memória, 401 encerra a sessão, erros estruturados), CSV e séries sem nulos, validação de envio, login, guarda por papel, 401 durante o uso, estados "origem não configurada", galeria vazia e histórico sem origem |
+| `npm test` (em `services/interface-web`) | 34 testes Vitest + Testing Library: orientação EXIF e transformação de caixas (1, 3, 6, 8), datas e fuso, cliente HTTP (token em memória, 401 encerra a sessão, erros estruturados), CSV e séries sem nulos, validação de envio, login, guarda por papel, 401 durante o uso, estados "origem não configurada", galeria vazia e histórico sem origem; e, em `testes/captura.test.tsx` (câmera, canvas e XHR simulados): câmera indisponível, HTTP inseguro, permissão pendente/concedida/negada, câmera ocupada/ausente, fallback sem câmera traseira, captura e pré-visualização, horário do quadro (não do envio), encerramento de trilhas (captura, cancelar, desmontar, aba oculta, permissão tardia), progresso, reenvio com a mesma chave e o mesmo horário, recusa definitiva, `input capture`, seleção com validação por bytes/HEIC/8 MiB, atualização periódica e ao voltar à aba |
 | `npx tsc -p tsconfig.json --noEmit` | Tipos estritos |
-| Suíte `auth-api` (`python -B -m unittest discover -s tests -t tests`) | 117 testes, incluindo `test_interface_web.py`: listagem e cursor, filtros e validação, usuários paginados só para administrador, resumo, estado (worker desconhecido, sem segredos), histórico com e sem origem, falha da origem, correlação (mais próxima, empate anterior, tolerância, nulos), fonte simulada (HTTP só para `influxdb`, mapeamento de tipos) |
+| Suíte `auth-api` (`python -B -m unittest discover -s tests -t tests`) | 135 testes (17 em `test_captura_navegador.py`: formato/fuso/plausibilidade do horário declarado, EXIF nunca substituído, contradição EXIF × declarado, idempotência, permissões, persistência), e incluindo `test_interface_web.py`: listagem e cursor, filtros e validação, usuários paginados só para administrador, resumo, estado (worker desconhecido, sem segredos), histórico com e sem origem, falha da origem, correlação (mais próxima, empate anterior, tolerância, nulos), fonte simulada (HTTP só para `influxdb`, mapeamento de tipos) |
 | `python -B scripts/validar_interface.py` | Ponta a ponta com Playwright (Chromium) em ambiente de prova: banco `teste_interface_<hex>`, prefixo `testes/<hex>/`, API e Nginx temporários em `127.0.0.1:8090` e worker real entre as fases. Os contêineres temporários são removidos ao final; banco e objetos de prova permanecem, como nas demais validações |
 
 O teste ponta a ponta cobre:
@@ -188,7 +194,8 @@ O teste ponta a ponta cobre:
 - **Administrador:**
   - login inválido;
   - cadastro de conta com validação;
-  - envio de 2 JPEG com progresso, mais 1 GIF recusado no cliente.
+  - envio de 2 JPEG com progresso, mais 1 GIF recusado no cliente;
+  - captura pela câmera simulada do Chromium num celular emulado (Pixel 7), com pré-visualização, envio e metadados "Declarado pelo navegador"; a foto aparece na galeria aberta em outro contexto (notebook) sem recarregar; o worker real processa a captura.
 - **Cliente:** sem envio e sem administração.
 - **Sessão:** recarga de rota interna exige novo login e volta ao destino.
 - **Análise e imagem:**
@@ -208,5 +215,6 @@ O teste ponta a ponta cobre:
 - **Limite de login compartilhado:** atrás do Nginx, a API vê todas as tentativas de login vindas do mesmo IP, porque roda com `--no-proxy-headers`. O limite de 10 tentativas por minuto passa a ser compartilhado por todos os usuários da interface. Para separar por cliente, seria preciso habilitar `--proxy-headers --forwarded-allow-ips=<ip do nginx>`, mudança da API não feita aqui.
 - **Miniaturas:** a galeria baixa o original (até 8 MiB) de cada miniatura visível. Com muitas fotos, vale criar uma rota de miniatura gerada pela API.
 - **Câmera:** fotos da câmera gravadas direto no SeaweedFS não aparecem, porque não viram linha em `app.fotografias`.
+- **Câmera pelo navegador:** o horário declarado vem do relógio do aparelho (sem a garantia de um EXIF); a foto do canvas é um JPEG novo, sem EXIF, na resolução entregue pelo `getUserMedia` (até 1920 × 1080 pedido). Para resolução máxima e EXIF, use o aplicativo de câmera e "Selecionar arquivos". Ver [relatório da Etapa 2](relatorio_etapa_2_captura.md).
 - **Worker:** não há sinal de vida dele no banco, então o estado operacional nunca o declara saudável.
 - **Origem remota:** a do professor continua pendente de credenciais.

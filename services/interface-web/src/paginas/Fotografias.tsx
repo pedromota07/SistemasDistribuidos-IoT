@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useFotografias, type FiltrosFotografias } from "../api/consultas";
+import { INTERVALO_GALERIA_MS, useFotografias, type FiltrosFotografias } from "../api/consultas";
 import type { ItemFotografia } from "../api/tipos";
 import { Botao, Cabecalho, Carregando, Entrada, FalhaConsulta, Rotulo, Secao, Selecao, Selo, Vazio } from "../componentes/base";
+import { CapturaCamera } from "../componentes/CapturaCamera";
 import { EnvioFotografias } from "../componentes/EnvioFotografias";
 import { MiniaturaProtegida } from "../componentes/ImagemProtegida";
 import { useSessao } from "../sessao/ContextoSessao";
-import { formatarHorarioCivil, formatarInstante, localParaRfc3339 } from "../util/datas";
+import { formatarHorarioCivil, formatarInstante, formatarInstanteNoDeslocamento, localParaRfc3339 } from "../util/datas";
 import { ESTADO_ANALISE, ESTADO_ARMAZENAMENTO, FONTE_HORARIO, rotuloVersao } from "../util/rotulos";
 
 function CartaoFotografia({ foto }: { foto: ItemFotografia }) {
@@ -23,6 +24,12 @@ function CartaoFotografia({ foto }: { foto: ItemFotografia }) {
           <span className="text-slate-500">Captura: </span>
           {foto.capturada_em_utc ? formatarInstante(foto.capturada_em_utc)
             : foto.capturada_em_local ? formatarHorarioCivil(foto.capturada_em_local, foto.offset_captura)
+            : foto.captura_declarada_utc ? (
+              <span title="Horário informado pelo relógio do aparelho no momento da captura">
+                {formatarInstanteNoDeslocamento(foto.captura_declarada_utc, foto.offset_captura_declarada)}
+                <span className="text-slate-500"> · navegador</span>
+              </span>
+            )
             : <span className="text-slate-500">{FONTE_HORARIO[foto.fonte_horario]?.texto}</span>}
         </p>
         <p className="text-slate-700"><span className="text-slate-500">Envio: </span>{formatarInstante(foto.enviada_em)}</p>
@@ -69,7 +76,7 @@ export function Fotografias() {
     <>
       <Cabecalho titulo="Fotografias"
         descricao={versao ? <>Estado da análise na versão <span className="font-mono">{rotuloVersao(versao)}</span></> : undefined}
-        acoes={temPapel("administrador") ? <EnvioFotografias /> : undefined} />
+        acoes={temPapel("administrador") ? <><CapturaCamera /><EnvioFotografias /></> : undefined} />
       <Secao className="mb-4">
         <div className="flex flex-wrap items-end gap-3">
           <Rotulo texto="Ordenar por">
@@ -101,6 +108,11 @@ export function Fotografias() {
         {filtros.ordenar === "capturada_em_utc" && (
           <p className="mt-2 text-xs text-slate-500">Nesta ordenação aparecem apenas fotos com horário de captura EXIF com fuso.</p>
         )}
+        <p className="mt-2 text-xs text-slate-500">
+          Atualização automática a cada {INTERVALO_GALERIA_MS / 1000} s
+          {consulta.dataUpdatedAt ? ` · última às ${new Date(consulta.dataUpdatedAt).toLocaleTimeString("pt-BR")}` : ""}
+          {consulta.isFetching && !consulta.isFetchingNextPage && !consulta.isPending ? " · atualizando…" : ""}
+        </p>
       </Secao>
 
       {consulta.isPending && <Carregando />}

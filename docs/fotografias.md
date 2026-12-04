@@ -20,6 +20,12 @@ autenticado recebe 401 e não descobre se o `foto_id` existe.
 `multipart/form-data` com **uma** parte de arquivo chamada `arquivo`.
 Cabeçalho opcional `Idempotency-Key` (8–128 caracteres `A-Z a-z 0-9 _ -`).
 
+Cabeçalho opcional `X-Horario-Captura-Declarado`, **somente** para um quadro capturado pela
+câmera na interface web (canvas → JPEG, sem EXIF): instante do quadro pelo relógio do aparelho,
+em RFC 3339 com fuso explícito, por exemplo `2026-12-02T14:03:21.120-03:00`. O parser multipart
+não muda (continua aceitando uma única parte `arquivo`, lida em blocos com limite de 8 MiB). Ver
+[Horário declarado pelo navegador](#horário-declarado-pelo-navegador).
+
 ```bash
 # TOKEN vem do login (/autenticacao/entrar) de um administrador; nunca versionar.
 curl -s -X POST http://127.0.0.1:8000/api/fotografias \
@@ -102,6 +108,7 @@ Função isolada `horario_captura.extrair_horario_captura()`. Lê apenas
 | `exif_sem_fuso` | Data válida sem offset (ou offset ilegível/`-00:00`) | horário civil | `null` | **`null`** |
 | `ausente` | Sem EXIF, sem a etiqueta ou valor “desconhecido” (espaços/zeros) | `null` | `null` | `null` |
 | `invalido` | Data malformada/inexistente ou estrutura EXIF corrompida | `null` | `null` | `null` |
+| `navegador_declarado` | Quadro da câmera da interface com `X-Horario-Captura-Declarado` válido (ver abaixo) | `null` | `null` | `null` |
 
 - `enviada_em` é sempre o instante UTC de recebimento pelo servidor, em campo
   próprio. **Nunca é copiado para os campos de captura.**
@@ -112,6 +119,29 @@ Função isolada `horario_captura.extrair_horario_captura()`. Lê apenas
   com seu EXIF, pois não é alterado.
 - Frações além de microssegundos são truncadas; fração inválida é ignorada
   sem descartar a data.
+
+### Horário declarado pelo navegador
+
+Uma foto tirada pela câmera na interface é um JPEG gerado do canvas, **sem EXIF**. No instante em
+que o quadro é copiado do vídeo, a interface registra o relógio do aparelho e o envia em
+`X-Horario-Captura-Declarado`. A API trata esse valor como dado não confiável:
+
+| Verificação | Resultado se falhar |
+| --- | --- |
+| RFC 3339 estrito: `AAAA-MM-DDTHH:MM:SS[.fração]` + `Z` ou `±HH:MM`, ASCII, até 40 caracteres | 422 `horario_declarado_invalido` |
+| Fuso real: de `-12:00` a `+14:00`, minutos `00/15/30/45`; `-00:00` (fuso desconhecido) recusado | 422 `horario_declarado_invalido` |
+| Plausibilidade: até 5 min no futuro e até 24 h antes do recebimento (`enviada_em`) | 422 `horario_declarado_implausivel` |
+| O arquivo não pode ter horário EXIF (`exif_com_fuso`, `exif_sem_fuso` ou `invalido`) | 422 `horario_captura_contraditorio` |
+
+Aceito, o registro fica com `fonte_horario = "navegador_declarado"`, `captura_declarada_utc`
+(instante em UTC) e `offset_captura_declarada` (fuso informado; `Z` vira `+00:00`). Os campos
+`capturada_em_*` continuam `null`: eles significam **somente** horário lido do arquivo. Sem o
+cabeçalho, o comportamento é o anterior. Fotos da galeria do celular nunca recebem horário
+declarado: `File.lastModified`, o horário de seleção e o de envio não são usados como captura.
+
+**Correlação com sensores:** fotos `navegador_declarado` **não** são correlacionadas
+automaticamente nem entram na ordenação por `capturada_em_utc`; no histórico integrado aparecem
+entre as fotos sem horário confiável. A política para esse horário fica para a Etapa 3.
 
 **Correlação futura com sensores:** usar somente `capturada_em_utc`. Fotos
 `exif_sem_fuso`, `ausente` ou `invalido` não entram silenciosamente num filtro
@@ -124,11 +154,13 @@ Tabela `app.fotografias` (migração `infra/postgres/migracoes/003_criar_fotogra
 `foto_id` (PK), `usuario_id` (FK `app.usuarios`), `chave_objeto` (única),
 `mime`, `tamanho_bytes`, `sha256`, `largura`, `altura`, `enviada_em`,
 `fonte_horario`, `capturada_em_local`, `offset_captura`, `capturada_em_utc`,
+`captura_declarada_utc`, `offset_captura_declarada` (migração `008`),
 `estado_armazenamento`, `erro_armazenamento`, `armazenado_em`,
 `estado_analise`, `chave_idempotencia`, `criado_em`, `atualizado_em`.
 
 Restrições no banco: chave no formato do servidor e coerente com `mime`;
-combinação de campos de horário coerente com `fonte_horario`; `armazenado`
+combinação de campos de horário coerente com `fonte_horario` (incluindo
+`fotografia_captura_declarada_consistente`, da migração `008`); `armazenado`
 ⇔ `armazenado_em`; `erro` ⇔ `erro_armazenamento`; `UNIQUE(usuario_id,
 chave_idempotencia)`. O gatilho `proteger_fotografia` impede voltar de
 `armazenado` para pendente e alterar metadados de origem.
@@ -172,7 +204,9 @@ docker compose --profile infra-v2 exec auth-api python -B -m auth_service.servic
 Para reservas protegidas com `registro_pendente`, use a [reconciliação por UUID](operacao_armazenamento.md#recuperação-de-reservas-protegidas).
 
 Idempotência: mesma `Idempotency-Key` + mesmos bytes → mesma foto (200); mesma
-chave + bytes diferentes → 409; envios concorrentes com a mesma chave → uma
+chave + bytes diferentes → 409; mesma chave + mesmos bytes com outra informação
+de horário (outro `X-Horario-Captura-Declarado`, ou cabeçalho presente/ausente
+em relação ao primeiro envio) → 409, sem alterar o registro original; envios concorrentes com a mesma chave → uma
 linha e um objeto. Sem chave, dois envios iguais geram duas fotos (não há
 deduplicação automática por hash). Não há garantia “exactly once”.
 
@@ -188,7 +222,7 @@ deduplicação automática por hash). Não há garantia “exactly once”.
 | 409 | `idempotencia_conflitante`, `armazenamento_pendente` (download antes da confirmação) |
 | 413 | `arquivo_grande` |
 | 415 | `tipo_requisicao_invalido`, `formato_nao_suportado`, `formato_divergente` |
-| 422 | `multipart_invalido`, `arquivo_vazio`, `imagem_corrompida`, `dimensoes_nao_permitidas`, `chave_idempotencia_invalida`, `envio_interrompido`; UUID malformado |
+| 422 | `multipart_invalido`, `arquivo_vazio`, `imagem_corrompida`, `dimensoes_nao_permitidas`, `chave_idempotencia_invalida`, `envio_interrompido`, `horario_declarado_invalido`, `horario_declarado_implausivel`, `horario_captura_contraditorio`; UUID malformado |
 | 500 | `inconsistencia_armazenamento`, `objeto_ausente`, `inconsistencia_interna` |
 | 503 | `armazenamento_indisponivel`, `armazenamento_nao_configurado`, `registro_pendente`; banco indisponível |
 

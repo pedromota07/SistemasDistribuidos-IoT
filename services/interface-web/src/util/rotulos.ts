@@ -36,6 +36,8 @@ export const FONTE_HORARIO: Record<string, RotuloEstado> = {
   exif_sem_fuso: { texto: "EXIF sem fuso", tom: "atencao" },
   ausente: { texto: "Sem horário de captura", tom: "neutro" },
   invalido: { texto: "EXIF inválido", tom: "erro" },
+  // Relógio do aparelho, sem a proveniência de um EXIF: não é tratado como captura verificada.
+  navegador_declarado: { texto: "Declarado pelo navegador", tom: "atencao" },
 };
 
 export const ESTADO_COMPONENTE: Record<string, RotuloEstado> = {
@@ -92,6 +94,9 @@ export const CODIGO_FALHA: Record<string, string> = {
   armazenamento_nao_configurado: "Armazenamento de fotografias não configurado.",
   objeto_ausente: "O arquivo original não foi encontrado no armazenamento.",
   inconsistencia_armazenamento: "O arquivo armazenado diverge do registro.",
+  horario_declarado_invalido: "Horário de captura informado pelo aparelho em formato inválido.",
+  horario_declarado_implausivel: "O relógio deste aparelho diverge do servidor. Ajuste data, hora e fuso e capture novamente.",
+  horario_captura_contraditorio: "O arquivo já tem horário de captura EXIF; envie-o pela seleção de arquivos.",
 };
 
 export function descreverCodigo(codigo: string | null | undefined) {

@@ -345,6 +345,24 @@
        ],
        "title": "Idempotency-Key"
       }
+     },
+     {
+      "name": "X-Horario-Captura-Declarado",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Somente para quadro capturado pela câmera no navegador: instante do quadro em RFC 3339 com fuso explícito (ex.: 2026-12-02T14:03:21.120-03:00). Registrado como `navegador_declarado`; recusado (422) se o arquivo tiver horário EXIF.",
+       "title": "X-Horario-Captura-Declarado"
+      },
+      "description": "Somente para quadro capturado pela câmera no navegador: instante do quadro em RFC 3339 com fuso explícito (ex.: 2026-12-02T14:03:21.120-03:00). Registrado como `navegador_declarado`; recusado (422) se o arquivo tiver horário EXIF."
      }
     ],
     "responses": {
@@ -1221,7 +1239,8 @@
        "exif_com_fuso",
        "exif_sem_fuso",
        "ausente",
-       "invalido"
+       "invalido",
+       "navegador_declarado"
       ],
       "title": "Fonte Horario"
      },
@@ -1259,6 +1278,29 @@
        }
       ],
       "title": "Capturada Em Utc"
+     },
+     "captura_declarada_utc": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Captura Declarada Utc"
+     },
+     "offset_captura_declarada": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Offset Captura Declarada"
      },
      "estado_armazenamento": {
       "type": "string",
@@ -1371,7 +1413,8 @@
        "exif_com_fuso",
        "exif_sem_fuso",
        "ausente",
-       "invalido"
+       "invalido",
+       "navegador_declarado"
       ],
       "title": "Fonte Horario"
      },
@@ -1409,6 +1452,29 @@
        }
       ],
       "title": "Capturada Em Utc"
+     },
+     "captura_declarada_utc": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Captura Declarada Utc"
+     },
+     "offset_captura_declarada": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Offset Captura Declarada"
      },
      "estado_armazenamento": {
       "type": "string",
