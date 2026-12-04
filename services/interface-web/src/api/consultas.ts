@@ -83,19 +83,18 @@ export function useAssociacaoAmbiental(fotoId: string, habilitada: boolean) {
 }
 
 // Acompanha a análise por polling limitado até estado terminal (ou até o limite de tempo).
-export function useAnalise(fotoId: string, versao: string | null, inicioAcompanhamento: number) {
+export function useAnalise(fotoId: string, inicioAcompanhamento: number) {
   return useQuery({
-    queryKey: ["analise", fotoId, versao],
+    queryKey: ["analise", fotoId],
     queryFn: () =>
-      requisitarJson<Analise>(`/api/fotografias/${fotoId}/analise`, {
-        parametros: { versao_pipeline: versao ?? undefined },
-      }),
+      requisitarJson<Analise>(`/api/fotografias/${fotoId}/analise`),
     refetchInterval: (consulta) => {
       const dados = consulta.state.data;
       if (!dados || consulta.state.error) return false;
       if (dados.estado_armazenamento === "erro") return false;
-      if (ESTADOS_TERMINAIS.includes(dados.estado_analise)) return false;
-      // Sem tarefa desta versão não há o que acompanhar: nenhuma inferência é disparada pela consulta.
+      // Resultado concluído com reprocessamento em curso: segue consultando até a nova tarefa terminar.
+      if (ESTADOS_TERMINAIS.includes(dados.estado_analise) && !dados.reprocessamento) return false;
+      // Sem tarefa não há o que acompanhar: nenhuma inferência é disparada pela consulta.
       if (dados.tarefa === null && dados.estado_armazenamento === "armazenado") return false;
       if (Date.now() - inicioAcompanhamento > LIMITE_ACOMPANHAMENTO_MS) return false;
       return INTERVALO_ACOMPANHAMENTO_MS;

@@ -28,20 +28,22 @@ def sha256_arquivo(caminho):
     return resumo.hexdigest()
 
 
-def converter_caixas(nomes, caixas, confiancas, classes, largura, altura, limiar, classes_interesse, maximo=300):
+def converter_caixas(nomes, caixas, confiancas, classes, largura, altura, limiar, classes_interesse, maximo=300,
+                     limiares_classe=()):
     """Converte a saída bruta (xyxy em pixels, confiança, índice de classe) em detecções válidas.
 
-    - mantém só classes de interesse e confiança ≥ limiar;
+    - mantém só classes de interesse e confiança ≥ limiar (ou o mínimo próprio da classe, se maior);
     - recorta a caixa aos limites da imagem e descarta caixa degenerada ou não finita;
     - ordena por confiança decrescente (índice estável para o banco).
     """
+    minimos = dict(limiares_classe)
     deteccoes = []
     for (x1, y1, x2, y2), confianca, indice_classe in zip(caixas, confiancas, classes):
         classe = nomes.get(int(indice_classe)) if isinstance(nomes, dict) else nomes[int(indice_classe)]
         valores = (float(x1), float(y1), float(x2), float(y2), float(confianca))
         if classe not in classes_interesse or not all(math.isfinite(v) for v in valores):
             continue
-        if not limiar <= valores[4] <= 1:
+        if not max(limiar, minimos.get(classe, limiar)) <= valores[4] <= 1:
             continue
         x_min, y_min = max(0.0, min(valores[0], valores[2])), max(0.0, min(valores[1], valores[3]))
         x_max, y_max = min(float(largura), max(valores[0], valores[2])), min(float(altura), max(valores[1], valores[3]))
@@ -84,9 +86,12 @@ class DetectorYolo:
             self.carregar()
         configuracao = self.configuracao
         try:
+            # NMS agnóstico (perfis de categorias): suprime caixas equivalentes dos sinônimos; as classes
+            # de distração também participam, e uma tigela bem reconhecida pode vencer um copo.
+            opcoes = {"agnostic_nms": True} if configuracao.nms_agnostico else {}
             resultado = self.modelo.predict(source=imagem, imgsz=configuracao.tamanho_inferencia,
                                             conf=configuracao.limiar_confianca, device="cpu",
-                                            verbose=False, max_det=300)[0]
+                                            verbose=False, max_det=300, **opcoes)[0]
             caixas = resultado.boxes
             xyxy = caixas.xyxy.tolist() if caixas is not None else []
             confiancas = caixas.conf.tolist() if caixas is not None else []
@@ -96,4 +101,5 @@ class DetectorYolo:
         except Exception:
             raise FalhaTransitoria("falha_inferencia") from None
         return converter_caixas(self.modelo.names, xyxy, confiancas, classes, imagem.width, imagem.height,
-                                configuracao.limiar_confianca, configuracao.classes_interesse)
+                                configuracao.limiar_confianca, configuracao.classes_interesse,
+                                limiares_classe=configuracao.limiares_classe)

@@ -1,7 +1,7 @@
 """Consultas somente leitura usadas pela interface web: galeria, resumo e histórico.
 
 Nenhuma consulta devolve chave S3, bucket, hash, chave de idempotência ou dono de reserva.
-O estado da análise é sempre o da versão de pipeline consultada (mesma regra de montar_analise).
+A galeria, o histórico e o resumo usam a mesma seleção de análise principal.
 """
 import base64
 import binascii
@@ -13,19 +13,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, field_serializer
 
+from auth_service.analise_principal import ESTADO_PRINCIPAL, EstadoAnalise, juntar_analise
 from auth_service.banco_dados import conectar_banco
 from auth_service.fotografias import CAMPOS_HORARIO_DECLARADO, FonteHorario
 from auth_service.repositorio_fotografias import versao_pipeline_configurada
 
 EstadoArmazenamento = Literal["reservado", "armazenado", "erro"]
-EstadoAnalise = Literal["pendente", "processando", "concluido", "erro"]
 OrdenacaoFotografias = Literal["enviada_em", "capturada_em_utc"]
 LIMITE_FOTOS_HISTORICO = 200
 
-# Estado da análise na versão consultada: tarefa da versão; sem tarefa, foto armazenada é pendente.
-ESTADO_ANALISE_VERSAO = (
-    "COALESCE(t.estado, CASE WHEN f.estado_armazenamento='armazenado' THEN 'pendente' ELSE f.estado_analise END)"
-)
 COLUNAS_PUBLICAS = (
     "f.foto_id, f.usuario_id, f.mime, f.tamanho_bytes, f.largura, f.altura, f.enviada_em, f.fonte_horario, "
     "f.capturada_em_local, f.offset_captura, f.capturada_em_utc, f.captura_declarada_utc, f.offset_captura_declarada, "
@@ -113,17 +109,17 @@ class RepositorioPainel:
     def _base(self):
         # Uma consulta por página: junções por (foto_id, versao_pipeline), sem N+1.
         return (
-            f"SELECT {COLUNAS_PUBLICAS}, {ESTADO_ANALISE_VERSAO} AS estado_analise, "
+            f"SELECT {COLUNAS_PUBLICAS}, {ESTADO_PRINCIPAL} AS estado_analise, "
             "CASE WHEN r.foto_id IS NULL THEN NULL ELSE (SELECT count(*) FROM app.deteccoes_analise d "
-            "  WHERE d.foto_id=f.foto_id AND d.versao_pipeline=%(versao)s) END AS quantidade_deteccoes, "
+            "  WHERE d.foto_id=f.foto_id AND d.versao_pipeline=t.versao_pipeline) END AS quantidade_deteccoes, "
             "CASE WHEN r.foto_id IS NULL THEN NULL ELSE (r.estado_ocr='texto_encontrado' OR EXISTS ("
-            "  SELECT 1 FROM app.deteccoes_analise d WHERE d.foto_id=f.foto_id AND d.versao_pipeline=%(versao)s "
+            "  SELECT 1 FROM app.deteccoes_analise d WHERE d.foto_id=f.foto_id AND d.versao_pipeline=t.versao_pipeline "
             "  AND d.estado_ocr='texto_encontrado')) END AS texto_ocr_encontrado, "
             "ARRAY(SELECT ra.versao_pipeline FROM app.resultados_analise ra WHERE ra.foto_id=f.foto_id "
-            "  ORDER BY ra.concluido_em DESC) AS versoes_disponiveis "
+            "  ORDER BY ra.concluido_em DESC, ra.resultado_id DESC) AS versoes_disponiveis "
             "FROM app.fotografias f "
-            "LEFT JOIN app.tarefas_analise t ON t.foto_id=f.foto_id AND t.versao_pipeline=%(versao)s "
-            "LEFT JOIN app.resultados_analise r ON r.foto_id=f.foto_id AND r.versao_pipeline=%(versao)s"
+            f"{juntar_analise()} "
+            "LEFT JOIN app.resultados_analise r ON r.foto_id=f.foto_id AND r.versao_pipeline=t.versao_pipeline"
         )
 
     def listar_fotografias(self, limite=24, cursor=None, ordenacao="enviada_em", estado_armazenamento=None,
@@ -195,8 +191,8 @@ class RepositorioPainel:
                 "SELECT estado_armazenamento AS estado, count(*) AS quantidade FROM app.fotografias GROUP BY 1"
             ).fetchall()
             analise = conexao.execute(
-                f"SELECT {ESTADO_ANALISE_VERSAO} AS estado, count(*) AS quantidade FROM app.fotografias f "
-                "LEFT JOIN app.tarefas_analise t ON t.foto_id=f.foto_id AND t.versao_pipeline=%(versao)s GROUP BY 1",
+                f"SELECT {ESTADO_PRINCIPAL} AS estado, count(*) AS quantidade FROM app.fotografias f "
+                f"{juntar_analise()} GROUP BY 1",
                 parametros).fetchall()
             horario = conexao.execute(
                 "SELECT fonte_horario AS fonte, count(*) AS quantidade FROM app.fotografias GROUP BY 1").fetchall()

@@ -14,7 +14,7 @@ Todos os endpoints de negócio usam JWT **humano**, emitido por `POST /autentica
 | `GET /api/fotografias/{foto_id}/analise` | Cliente/administrador | Versão, detecções, OCR e estados persistidos |
 | `GET /api/sensores/leituras` | Cliente/administrador | `inicio`/`fim` com fuso, leitura somente de origem configurada; campo `origem` (`remota` ou `simulada`) |
 | `GET /usuarios` | Administrador | Contas paginadas por cursor (`limite`, `cursor`, `papel`, `ativo`), sem hash |
-| `GET /api/fotografias` | Cliente/administrador | Galeria paginada por cursor; filtros de estado e período; estado da análise na versão ativa; sem chave S3 |
+| `GET /api/fotografias` | Cliente/administrador | Galeria paginada por cursor; filtros de estado e período; estado da análise principal; sem chave S3 |
 | `GET /api/painel/resumo` | Cliente/administrador | Contagens reais por estado, fonte de horário e últimas tarefas |
 | `GET /api/historico-integrado` | Cliente/administrador | Sensores + fotos do período e correlação explícita por horário EXIF com fuso |
 | `GET /api/sistema/estado` | Administrador | Estado sanitizado dos componentes; worker sempre `desconhecido` (sem sinal de vida) |
@@ -37,12 +37,15 @@ Use o código HTTP para orientar a interface. `401` indica sessão inválida ou 
 
 - Originais guardados no SeaweedFS, relacionados ao PostgreSQL. No bucket protegido, a API salva `bucket` + `VersionId` + SHA-256, evitando entregar a versão mais recente incorreta.
 - Tarefas YOLO/Tesseract são criadas na confirmação do upload e processadas assincronamente. O worker não possui credenciais S3 de escrita.
-- Modos de OCR distintos: `yolov8s-coco-tesseract-v3-ocr-det` (executa após detecção relevante) e `yolov8s-coco-tesseract-v3-ocr-sempre`; histórico não é modificado.
-- `OCR_SEM_DETECCAO=0` (OCR condicionado à detecção) para a avaliação do professor.
-- Versão ativa desde 03/12/2026: `yoloworld-s-vasos-tesseract-v4-ocr-det`. O OCR continua condicionado à detecção,
-  agora de vaso (`flower pot`, `plant pot`, `planter`) em vez de `cup`/`vase`/`potted plant` do COCO. Para a
-  configuração original: `VERSAO_PIPELINE_ANALISE=yolov8s-coco-tesseract-v3`. [Detalhes da v4](analise_imagens.md#v4-detector-de-vasos-etapa-4)
-- Estados incluem `reservado`, `armazenado`, `pendente`, `processando`, `concluido` e `erro`, conforme recurso.
+- Perfil padrão compartilhado por API e worker: `yoloworld-s-categorias-r2-ocr-det`. O OCR exige uma detecção válida de copo, planta em vaso ou vaso de planta. Os registros históricos conservam sua versão e seu modo de OCR.
+- Estados incluem `reservado`, `armazenado`, `nao_analisada`, `pendente`, `processando`, `concluido` e `erro`, conforme recurso.
+- Análise principal (galeria, detalhe, resumo e histórico usam a mesma consulta, `auth_service/analise_principal.py`):
+  1. resultado concluído da configuração ativa; 2. resultado concluído mais recente de outra versão
+  (`concluido_em` e `tarefa_id` decrescentes); 3. tarefa em processamento com reserva válida; 4. tarefa pendente
+  (ou com reserva expirada); 5. erro; sem tarefa, `nao_analisada`. Tarefa `concluido` sem resultado persistido é
+  apresentada como `erro` (`resultado_ausente`). Se o principal é histórico e a configuração ativa tem tarefa em curso,
+  `GET /api/fotografias/{id}/analise` informa `reprocessamento` sem trocar o resultado principal. Consultas GET não
+  criam tarefas; `versao_pipeline` na consulta continua disponível para auditoria de uma versão exata.
 
 ## Sensores
 

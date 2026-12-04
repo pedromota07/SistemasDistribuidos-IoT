@@ -37,7 +37,7 @@ def prova_real(configuracao, arquivos):
     processador, reconhecedor = preparar_processador(configuracao)
     saida = {"modelo": configuracao.nome_modelo, "modelo_sha256": configuracao.sha256_modelo,
              "versao_tesseract": reconhecedor.versao, "idiomas_ocr": configuracao.idiomas_ocr,
-             "limiar_confianca": configuracao.limiar_confianca,
+             "limiar_confianca": configuracao.limiar_confianca, "limiares_classe": dict(configuracao.limiares_classe),
              "limiar_confianca_ocr": configuracao.limiar_confianca_ocr, "classes_interesse": list(configuracao.classes_interesse),
              "versao_pipeline": configuracao.versao_pipeline, "ocr_sem_deteccao": configuracao.ocr_sem_deteccao,
              "imagens": []}
@@ -54,20 +54,6 @@ def prova_real(configuracao, arquivos):
         except FalhaAnalise as falha:
             saida["imagens"].append({"arquivo": Path(caminho).name, "falha": falha.codigo})
     # Texto apenas de amostras de teste controladas; o worker de produção nunca registra OCR em log.
-    print(json.dumps(saida, ensure_ascii=False))
-
-
-def ocr_direto(configuracao, arquivos):
-    """Prova isolada do OCR (sem YOLO): mesmo reconhecimento de cena, orientado pelo EXIF, do worker."""
-    from PIL import Image, ImageOps
-    reconhecedor = ReconhecedorTesseract(configuracao.idiomas_ocr, configuracao.tempo_limite_ocr,
-                                         limiar_confianca=configuracao.limiar_confianca_ocr,
-                                         recuperar_glifos=ocr_glifos_ampliado(configuracao.versao_pipeline)).verificar()
-    saida = {"versao_tesseract": reconhecedor.versao, "idiomas_ocr": configuracao.idiomas_ocr, "imagens": []}
-    for caminho in arquivos:
-        with Image.open(caminho) as imagem:
-            resultado = reconhecedor.reconhecer_cena(ImageOps.exif_transpose(imagem).convert("RGB"))
-        saida["imagens"].append({"arquivo": Path(caminho).name, "estado": resultado.estado, "texto": resultado.texto})
     print(json.dumps(saida, ensure_ascii=False))
 
 
@@ -116,7 +102,6 @@ def main(argumentos=None):
     grupo.add_argument("--uma-vez", action="store_true")
     grupo.add_argument("--verificar", action="store_true")
     grupo.add_argument("--prova-real", nargs="+", metavar="ARQUIVO")
-    grupo.add_argument("--ocr-direto", nargs="+", metavar="ARQUIVO")
     grupo.add_argument("--enfileirar-foto", type=UUID, metavar="UUID")
     opcoes = analisador.parse_args(argumentos)
     try:
@@ -129,8 +114,6 @@ def main(argumentos=None):
                               "segredos_proibidos_ausentes": True}))
         elif opcoes.prova_real:
             prova_real(configuracao, opcoes.prova_real)
-        elif opcoes.ocr_direto:
-            ocr_direto(configuracao, opcoes.ocr_direto)
         elif opcoes.enfileirar_foto:
             enfileirar_foto(configuracao, opcoes.enfileirar_foto)
         else:

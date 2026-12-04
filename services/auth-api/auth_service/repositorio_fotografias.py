@@ -5,6 +5,7 @@ import re
 
 import psycopg
 
+from auth_service.analise_principal import ESTADO_PRINCIPAL, juntar_analise
 from auth_service.banco_dados import conectar_banco
 from auth_service.politica_temporal import PoliticaTemporal
 from auth_service.sincronizacao_metadados import RepositorioAssociacoes
@@ -18,14 +19,14 @@ COLUNAS_RESERVA = (
 
 
 PADRAO_VERSAO_PIPELINE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
-VERSAO_PIPELINE_PADRAO = "yolov8s-coco-tesseract-v3"
+VERSAO_PIPELINE_PADRAO = "yoloworld-s-categorias-r2"
 SUFIXOS_OCR = {"0": "-ocr-det", "1": "-ocr-sempre"}
 
 
 def versao_pipeline_configurada():
     modo_ocr = os.getenv("OCR_SEM_DETECCAO", "0")
-    if modo_ocr not in SUFIXOS_OCR:
-        raise ValueError("OCR_SEM_DETECCAO deve ser 0 ou 1.")
+    if modo_ocr != "0":
+        raise ValueError("OCR_SEM_DETECCAO deve ser 0.")
     versao = os.getenv("VERSAO_PIPELINE_ANALISE", VERSAO_PIPELINE_PADRAO)
     sufixo = SUFIXOS_OCR[modo_ocr]
     if not versao.endswith(tuple(SUFIXOS_OCR.values())):
@@ -77,7 +78,13 @@ class RepositorioFotografias:
 
     def obter(self, foto_id):
         with self.conexao() as conexao:
-            return conexao.execute("SELECT * FROM app.fotografias WHERE foto_id=%s", (foto_id,)).fetchone()
+            registro = conexao.execute(
+                f"SELECT f.*, {ESTADO_PRINCIPAL} AS estado_principal FROM app.fotografias f "
+                f"{juntar_analise()} WHERE f.foto_id=%(id)s",
+                {"id": foto_id, "versao": self.versao_pipeline}).fetchone()
+            if registro:
+                registro["estado_analise"] = registro.pop("estado_principal")
+            return registro
 
     def obter_por_idempotencia(self, usuario_id, chave_idempotencia):
         with self.conexao() as conexao:

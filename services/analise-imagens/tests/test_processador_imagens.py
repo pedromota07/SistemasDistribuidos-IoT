@@ -115,14 +115,9 @@ class TestProcessador(unittest.TestCase):
 class TestOcrIndependenteETrechos(unittest.TestCase):
     """Pipeline v3: OCR sem detecção (configurável) e texto localizado atribuído à região que o contém."""
 
-    def test_sem_deteccao_ocr_executado_quando_configurado(self):
-        # Caso real 1666b2b0: letra A num vaso que o YOLO não detectou.
-        ocr = OcrFalso([ResultadoOcr("texto_encontrado", "A", (((240, 456, 672, 955), "A"),))])
-        resultado = ProcessadorImagens(DetectorFalso([]), ocr, ocr_sem_deteccao=True).processar(imagem_bytes())
-        self.assertEqual((resultado.estado_ocr, resultado.ocr_imagem.texto, resultado.ocr_regioes), ("texto_encontrado", "A", []))
-        self.assertEqual(ocr.chamadas, [(320, 240)])
-        vazio = ProcessadorImagens(DetectorFalso([]), OcrFalso(), ocr_sem_deteccao=True).processar(imagem_bytes())
-        self.assertEqual((vazio.estado_ocr, vazio.ocr_imagem.texto), ("sem_texto", None))   # executado, nada inventado
+    def test_recusa_modo_que_executaria_ocr_sem_deteccao(self):
+        with self.assertRaises(ValueError):
+            ProcessadorImagens(DetectorFalso([]), OcrFalso(), ocr_sem_deteccao=True)
 
     def test_texto_da_candidata_entra_na_regiao_que_o_contem(self):
         # Caso real CASA: psm 3 no recorte do cup = 0 palavras; a palavra localizada está dentro da caixa.

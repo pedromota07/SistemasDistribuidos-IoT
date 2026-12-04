@@ -143,4 +143,33 @@ describe("estados factuais", () => {
     expect(screen.getByText("Nenhuma fotografia capturada no período")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("33333333")).toBeInTheDocument());
   });
+  it("detalhe mostra o resultado histórico escolhido pela API, sem seletor de versão, e o reprocessamento à parte", { timeout: 30000 }, async () => {
+    const id = "66666666-6666-6666-6666-666666666666";
+    const foto = { foto_id: id, usuario_id: ADMIN.identificador, mime: "image/jpeg", tamanho_bytes: 10, largura: 4, altura: 3,
+      enviada_em: "2026-11-20T12:00:00Z", fonte_horario: "ausente", capturada_em_local: null, offset_captura: null, capturada_em_utc: null,
+      estado_armazenamento: "armazenado", estado_analise: "concluido", versao_objeto: null, arquivo: `/api/fotografias/${id}/arquivo` };
+    const analise = { foto_id: id, estado_analise: "concluido", estado_armazenamento: "armazenado", versao_pipeline: "yolov8s-coco-tesseract-v2",
+      versoes_disponiveis: ["yoloworld-s-categorias-r2-ocr-det", "yolov8s-coco-tesseract-v2"], reprocessamento: "processando",
+      tarefa: { estado: "concluido", tentativas: 1, maximo_tentativas: 3, criado_em: "2026-11-20T12:00:00Z", iniciado_em: "2026-11-20T12:00:01Z",
+        concluido_em: "2026-11-20T12:00:02Z", proxima_execucao: null, erro_codigo: null, reserva_expirada: false },
+      resultado: { modelo: "yolov8s.pt", limiar_confianca: 0.35, tamanho_inferencia: 640, classes_interesse: ["cup", "vase", "potted plant"],
+        largura: 4, altura: 3, estado_ocr: "nao_executado", motivo_ocr: "sem_deteccao_relevante", texto_ocr: null, idiomas_ocr: null,
+        versao_tesseract: null, duracao_ms: 812, concluido_em: "2026-11-20T12:00:02Z", deteccoes: [] } };
+    const chamadas = montar([...rotasLogin(CLIENTE),
+      (url) => (url.pathname === `/api/fotografias/${id}` ? json(foto) : undefined),
+      (url) => (url.pathname === `/api/fotografias/${id}/analise` ? json(analise) : undefined)], `/fotografias/${id}`);
+    await entrar();
+    expect(await screen.findByText("Reprocessamento em andamento", undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.getByText("Nenhum objeto de interesse reconhecido")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Detecções (0)" })).toBeInTheDocument();
+    expect(screen.getAllByText("Concluída").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Aguardando processamento")).not.toBeInTheDocument();
+    expect(screen.queryByText("Versão do pipeline")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText("Modelo e configuração")).toBeInTheDocument();
+    expect(screen.getByText("Nenhum objeto de interesse detectado; o OCR só é executado após uma detecção válida.")).toBeInTheDocument();
+    const consultas = chamadas.filter(({ url }) => url.pathname.endsWith("/analise"));
+    expect(consultas.length).toBeGreaterThan(0);
+    expect(consultas.every(({ url, init }) => !url.searchParams.has("versao_pipeline") && (init.method ?? "GET") === "GET")).toBe(true);
+  });
 });

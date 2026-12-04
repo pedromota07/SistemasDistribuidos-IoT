@@ -1,8 +1,4 @@
-"""Validação da imagem, detecção e OCR (orientados pelo EXIF).
-
-O OCR da imagem inteira roda com detecção relevante e, se `ocr_sem_deteccao` (padrão da v3),
-também sem ela: detectar objetos (YOLO) e localizar texto são tarefas diferentes.
-"""
+"""Detecção na imagem orientada e OCR condicionado às caixas aceitas."""
 from dataclasses import dataclass, field, replace
 from io import BytesIO
 import time
@@ -127,7 +123,8 @@ class ProcessadorImagens:
         self.reconhecedor = reconhecedor
         self.maximo_regioes_ocr = maximo_regioes_ocr
         self.relogio = relogio
-        self.ocr_sem_deteccao = ocr_sem_deteccao
+        if ocr_sem_deteccao:
+            raise ValueError("OCR exige detecção relevante.")
 
     def processar(self, conteudo):
         inicio = self.relogio()
@@ -139,10 +136,8 @@ class ProcessadorImagens:
         deteccoes_em_pe = self.detector.detectar(em_pe)
         deteccoes = [caixa_armazenada(d, orientacao, imagem.width, imagem.height) for d in deteccoes_em_pe]
         resultado = ResultadoAnalise(imagem.width, imagem.height, deteccoes)
-        if deteccoes or self.ocr_sem_deteccao:
-            # Imagem inteira (com linhas candidatas e glifos grandes); sem detecção, só se configurado.
-            resultado.ocr_imagem = self.reconhecedor.reconhecer_cena(em_pe)
         if deteccoes:
+            resultado.ocr_imagem = self.reconhecedor.reconhecer_cena(em_pe)
             # Cada região (até o limite configurado): OCR do recorte + texto localizado dentro dela.
             trechos = resultado.ocr_imagem.trechos if resultado.ocr_imagem.estado != "erro" else ()
             resultado.ocr_regioes = [

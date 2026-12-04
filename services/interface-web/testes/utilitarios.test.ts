@@ -5,6 +5,15 @@ import { intervaloComDados, serieParaExibicao } from "../src/componentes/Grafico
 import { gerarCsv, seriesPorCampo } from "../src/paginas/Sensores";
 import { formatarHorarioCivil, localParaRfc3339 } from "../src/util/datas";
 import { dimensoesOrientadas, lerOrientacaoExif, orientarCaixa } from "../src/util/orientacao";
+import { MOTIVO_OCR, descreverCodigo } from "../src/util/rotulos";
+
+describe("rótulos da análise", () => {
+  it("descreve os códigos de falha emitidos pela API e o motivo do OCR sem citar versão", () => {
+    expect(descreverCodigo("resultado_ausente")).toBe("A tarefa terminou sem resultado gravado.");
+    expect(descreverCodigo("ocr_falhou")).toBe("O reconhecimento de texto (OCR) falhou.");
+    expect(MOTIVO_OCR.sem_deteccao_relevante).not.toMatch(/vers[ãa]o/i);
+  });
+});
 
 describe("unidades dos gráficos", () => {
   it("converte Pa para hPa sem alterar os pontos de origem nem converter outras unidades", () => {

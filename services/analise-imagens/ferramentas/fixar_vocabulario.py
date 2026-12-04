@@ -20,6 +20,7 @@ import torch
 from ultralytics import YOLO
 
 PROMPTS = ("flower pot", "plant pot", "planter", "vase", "cup", "mug", "bowl")
+PROMPTS_CATEGORIAS = ("flower pot", "plant pot", "planter", "potted plant", "vase", "cup", "mug", "bowl")
 DATA_FIXA = "2026-12-03T00:00:00"
 
 
@@ -27,13 +28,14 @@ def main():
     origem, saida = sys.argv[1], sys.argv[2]
     torch.manual_seed(0)
     modelo = YOLO(origem)
-    modelo.set_classes(list(PROMPTS))
+    prompts = PROMPTS_CATEGORIAS if Path(saida).name == "yolo-categorias.pt" else PROMPTS
+    modelo.set_classes(list(prompts))
     # O 8.3.40 guarda o CLIP como submódulo (`clip_model`) para reutilizá-lo: sai antes de gravar,
     # senão o arquivo leva ~300 MB do CLIP e o worker o carregaria sem uso.
     if hasattr(modelo.model, "clip_model"):
         del modelo.model.clip_model
     rede = deepcopy(modelo.model).half()
-    rede.names = dict(enumerate(PROMPTS))
+    rede.names = dict(enumerate(prompts))
     # O caminho de origem iria para o pickle (pt_path e args["model"]) e mudaria o SHA.
     rede.pt_path = Path(origem).name
     if isinstance(getattr(rede, "args", None), dict) and "model" in rede.args:

@@ -8,7 +8,7 @@ import { EnvioFotografias } from "../componentes/EnvioFotografias";
 import { MiniaturaProtegida } from "../componentes/ImagemProtegida";
 import { useSessao } from "../sessao/ContextoSessao";
 import { formatarHorarioCivil, formatarInstante, formatarInstanteNoDeslocamento, localParaRfc3339 } from "../util/datas";
-import { ESTADO_ANALISE, ESTADO_ARMAZENAMENTO, FONTE_HORARIO, rotuloVersao } from "../util/rotulos";
+import { ESTADO_ANALISE, ESTADO_ARMAZENAMENTO, FONTE_HORARIO } from "../util/rotulos";
 
 function CartaoFotografia({ foto }: { foto: ItemFotografia }) {
   return (
@@ -34,7 +34,7 @@ function CartaoFotografia({ foto }: { foto: ItemFotografia }) {
         </p>
         <p className="text-slate-700"><span className="text-slate-500">Envio: </span>{formatarInstante(foto.enviada_em)}</p>
         <p className="text-slate-600">
-          {foto.quantidade_deteccoes === null ? "Sem resultado nesta versão"
+          {foto.quantidade_deteccoes === null ? "Sem resultado"
             : `${foto.quantidade_deteccoes} detecç${foto.quantidade_deteccoes === 1 ? "ão" : "ões"}${foto.texto_ocr_encontrado ? " · texto encontrado" : ""}`}
         </p>
       </div>
@@ -55,7 +55,6 @@ export function Fotografias() {
   const [campos, definirCampos] = useState({ inicio: "", fim: "" });
   const consulta = useFotografias(filtros);
   const itens = consulta.data?.pages.flatMap((pagina) => pagina.itens) ?? [];
-  const versao = consulta.data?.pages[0]?.versao_pipeline;
 
   const alterar = (chave: string, valor: string) => {
     const nova = new URLSearchParams(busca);
@@ -75,7 +74,6 @@ export function Fotografias() {
   return (
     <>
       <Cabecalho titulo="Fotografias"
-        descricao={versao ? <>Estado da análise na versão <span className="font-mono">{rotuloVersao(versao)}</span></> : undefined}
         acoes={temPapel("administrador") ? <><CapturaCamera /><EnvioFotografias /></> : undefined} />
       <Secao className="mb-4">
         <div className="flex flex-wrap items-end gap-3">

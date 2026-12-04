@@ -97,6 +97,7 @@ class TestIntegracaoAnalises(unittest.TestCase):
         conexao = conectar_banco(migracao=True)
         conexao.autocommit = True
         try:
+            conexao.execute("SET statement_timeout = '120s'")
             conexao.execute(sql.SQL("CREATE DATABASE {} OWNER metadata_admin").format(sql.Identifier(cls.nome_banco)))
         finally:
             conexao.close()
@@ -198,7 +199,7 @@ class TestIntegracaoAnalises(unittest.TestCase):
 
     # ---------- testes ----------
     def test_01_migracao_004_aditiva_e_reexecucao(self):
-        self.assertEqual(self.migracoes, {2: True, 3: True, 4: True, 5: True, 6: True, 7: True})
+        self.assertEqual(self.migracoes, {2: True, 3: True, 4: True, 5: True, 6: True, 7: True, 8: True, 9: True})
         self.assertEqual(self.reaplicacao, dict.fromkeys(self.migracoes, False))
 
     def test_02_upload_enfileira_na_mesma_transacao(self):
@@ -273,7 +274,7 @@ class TestIntegracaoAnalises(unittest.TestCase):
         self.assertEqual(historica.json()["versao_pipeline"], anterior.versao_pipeline)
         self.assertEqual(historica.json()["resultado"]["estado_ocr"], "nao_executado")
         padrao = self.cliente.get(rota, headers=cabecalho).json()
-        self.assertEqual((padrao["versao_pipeline"], padrao["tarefa"], padrao["resultado"]), (VERSAO, None, None))
+        self.assertEqual(padrao, historica.json())
 
     def test_05_dois_workers_concorrentes_nao_pegam_a_mesma_tarefa(self):
         configuracao = self.configuracao("concorrencia")
@@ -467,7 +468,7 @@ class TestIntegracaoAnalises(unittest.TestCase):
 
         configuracao = self.configuracao("limite", maximo_tentativas=4)
         repositorio = self.repositorio(configuracao)
-        repositorio.reconciliar_tarefas()
+        self.assertEqual(repositorio.reconciliar_tarefas(uuid.UUID(foto_id)), 1)
         [linha] = self.consultar("SELECT maximo_tentativas FROM app.tarefas_analise WHERE foto_id=%s AND versao_pipeline=%s",
                                  (foto_id, configuracao.versao_pipeline))
         self.assertEqual(linha["maximo_tentativas"], 4)

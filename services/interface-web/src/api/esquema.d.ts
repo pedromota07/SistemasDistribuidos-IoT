@@ -279,7 +279,7 @@ export interface components {
              * Estado Analise
              * @enum {string}
              */
-            estado_analise: "pendente" | "processando" | "concluido" | "erro";
+            estado_analise: "nao_analisada" | "pendente" | "processando" | "concluido" | "erro";
             /**
              * Estado Armazenamento
              * @enum {string}
@@ -294,6 +294,8 @@ export interface components {
              * @default []
              */
             versoes_disponiveis: string[];
+            /** Reprocessamento */
+            reprocessamento?: ("pendente" | "processando") | null;
         };
         /** Body_obter_token_oauth_token_post */
         Body_obter_token_oauth_token_post: {
@@ -336,6 +338,8 @@ export interface components {
         DeteccaoPublica: {
             /** Indice */
             indice: number;
+            /** Categoria */
+            categoria?: ("copo" | "planta_em_vaso" | "vaso_de_planta") | null;
             /** Classe */
             classe: string;
             /** Confianca */
@@ -415,7 +419,7 @@ export interface components {
              * Estado Analise
              * @enum {string}
              */
-            estado_analise: "pendente" | "processando" | "concluido" | "erro";
+            estado_analise: "nao_analisada" | "pendente" | "processando" | "concluido" | "erro";
             /** Versao Objeto */
             versao_objeto?: string | null;
             /** Arquivo */
@@ -478,7 +482,7 @@ export interface components {
              * Estado Analise
              * @enum {string}
              */
-            estado_analise: "pendente" | "processando" | "concluido" | "erro";
+            estado_analise: "nao_analisada" | "pendente" | "processando" | "concluido" | "erro";
             /** Quantidade Deteccoes */
             quantidade_deteccoes: number | null;
             /** Texto Ocr Encontrado */
@@ -874,7 +878,7 @@ export interface operations {
                 cursor?: string | null;
                 ordenar?: "enviada_em" | "capturada_em_utc";
                 estado_armazenamento?: ("reservado" | "armazenado" | "erro") | null;
-                estado_analise?: ("pendente" | "processando" | "concluido" | "erro") | null;
+                estado_analise?: ("nao_analisada" | "pendente" | "processando" | "concluido" | "erro") | null;
                 inicio?: string | null;
                 fim?: string | null;
             };

@@ -17,6 +17,7 @@ from typing import Literal
 from uuid import UUID
 
 from PIL import Image, UnidentifiedImageError
+from auth_service.analise_principal import EstadoAnalise
 from pydantic import BaseModel, field_serializer
 from python_multipart.multipart import MultipartParser, parse_options_header
 from starlette.requests import ClientDisconnect
@@ -238,7 +239,7 @@ class FotografiaPublica(BaseModel):
     captura_declarada_utc: datetime | None = None
     offset_captura_declarada: str | None = None
     estado_armazenamento: Literal["reservado", "armazenado", "erro"]
-    estado_analise: Literal["pendente", "processando", "concluido", "erro"]
+    estado_analise: EstadoAnalise
     versao_objeto: str | None = None
     arquivo: str
 

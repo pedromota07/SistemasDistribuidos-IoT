@@ -40,11 +40,11 @@ processo. Se o worker estiver parado, a tarefa espera; nada se perde.
 | Worker | `analise_imagens/configuracao.py` | Variáveis, limites, recusa de segredos de escrita/administração |
 | Worker | `analise_imagens/repositorio_analises.py` | Reconciliação, reclamação, conclusão condicionada, falha com backoff |
 | Worker | `analise_imagens/leitor_fotografias.py` | GET S3 com `reader`; confere tamanho e SHA-256 |
-| Worker | `analise_imagens/processador_imagens.py` | Valida a imagem; YOLO; OCR (v3: também sem detecção, `OCR_SEM_DETECCAO`); texto localizado atribuído à região |
+| Worker | `analise_imagens/processador_imagens.py` | Valida a imagem; YOLO; OCR somente após detecção válida (`OCR_SEM_DETECCAO=0` obrigatório; `-ocr-sempre` é só histórico); texto localizado atribuído à região |
 | Worker | `analise_imagens/deteccao_objetos.py` | YOLOv8 CPU, pesos conferidos por SHA-256, conversão de caixas |
 | Worker | `analise_imagens/reconhecimento_texto.py` | Tesseract por processo filho, TSV com confiança, tempo limite; linhas candidatas e glifos grandes (v3) |
 | Worker | `analise_imagens/tarefas_analise.py` | Ciclo do worker, classificação de falhas, logs seguros |
-| Worker | `analise_imagens/main.py` | Laço, `--uma-vez`, `--verificar`, `--prova-real`, `--ocr-direto` |
+| Worker | `analise_imagens/main.py` | Laço, `--uma-vez`, `--verificar`, `--prova-real` |
 | Banco | `infra/postgres/migracoes/004_criar_analises.sql` | Tabelas, gatilhos, papel `metadata_worker` e privilégios |
 
 ## Modelo de dados
@@ -61,8 +61,8 @@ processo. Se o worker estiver parado, a tarefa espera; nada se perde.
 
 `estado_ocr` ∈ `nao_executado`, `texto_encontrado`, `sem_texto`, `erro`. `sem_texto` não é erro.
 Quando o estado é `nao_executado`, a API informa `motivo_ocr`: `sem_deteccao_relevante` (imagem
-inteira: o YOLO não encontrou classe de interesse e o worker roda com `OCR_SEM_DETECCAO=0`; na v3 o
-padrão é `1` e a imagem inteira sempre passa pelo OCR) ou `limite_regioes_ocr` (região além de
+inteira: o YOLO não encontrou classe de interesse e o worker roda com `OCR_SEM_DETECCAO=0`; na antiga
+`v3-ocr-sempre`, só histórica, a imagem inteira passava sempre pelo OCR) ou `limite_regioes_ocr` (região além de
 `MAXIMO_REGIOES_OCR`). O motivo é derivado dessas duas únicas condições do worker; não há coluna nova.
 
 Gatilhos: `proteger_tarefa_analise` torna a tarefa concluída imutável;
@@ -93,7 +93,11 @@ exatamente uma vez.
 Erro de OCR em tentativa intermediária força nova tentativa. Na última, o resultado é gravado com
 `estado_ocr='erro'` e a tarefa termina em `erro`/`ocr_falhou`, preservando as detecções.
 
-## YOLOv8
+## Detector ativo
+
+O perfil ativo `yoloworld-s-categorias-r2-ocr-det` usa YOLO-World v2-s em CPU a 640 px e supressão de caixas sobrepostas entre classes. Vasos (`flower pot`, `plant pot`, `planter`) são aceitos a partir de 0,05; `cup` e `potted plant`, a partir de 0,20. O resultado grava 0,05 como limiar mínimo; a regra por classe é identificada pela versão. A `r1` (limiar único 0,20) foi substituída antes de gravar resultados em produção: no teste do Open Images, a `r2` subiu a revocação de imagens com alguma das três categorias de 0,80 para 0,86 e a de vasos sem planta de 0,66 para 0,84, com 25 falsos positivos em 55 imagens negativas (eram 23). Os limiares foram escolhidos só no conjunto de desenvolvimento. A API apresenta `cup` como copo, `potted plant` como planta em vaso e `flower pot`, `plant pot` e `planter` como vaso de planta. Os prompts `vase`, `mug` e `bowl` ajudam a distinguir objetos semelhantes. A classe nativa, a caixa, a confiança e o SHA-256 do peso ficam disponíveis para auditoria.
+
+## YOLOv8 COCO histórico
 
 - Pesos `yolov8s.pt` (Ultralytics, COCO, licença **AGPL-3.0**), baixados **no build** de
   `github.com/ultralytics/assets/releases/download/v8.2.0/yolov8s.pt` e conferidos por SHA-256
@@ -109,13 +113,13 @@ Erro de OCR em tentativa intermediária força nova tentativa. Na última, o res
   celular chegam deitadas com `Orientation=6`: deitada, a cena composta de prova teve 0 detecções;
   em pé, 4.
 - Zero detecções é resultado válido: `concluido`, lista vazia. Com `OCR_SEM_DETECCAO=0`
-  (padrão), o OCR fica `nao_executado`. O modo `1` permite OCR da imagem inteira nesse caso.
+  (padrão), o OCR fica `nao_executado`. O worker atual exige `OCR_SEM_DETECCAO=0`.
 
 ## Tesseract
 
 - Tesseract 5.5.0 do sistema operacional da imagem, idiomas `por+eng` conferidos na partida
   (`tesseract --list-langs`).
-- Imagem inteira: com detecção relevante ou com `OCR_SEM_DETECCAO=1`. Cada
+- Imagem inteira: somente após uma detecção aceita pelo perfil. Cada
   região detectada (margem de 10%, até `MAXIMO_REGIOES_OCR`, padrão 10) é lida com `--psm 3`;
   regiões pequenas são ampliadas 2×. Na v3 a região também recebe o texto das candidatas localizadas
   na imagem inteira cujo centro está dentro da caixa (sem nova leitura).
@@ -134,7 +138,7 @@ O pipeline v3 também procura glifos de alto contraste em fundo uniforme. Ele te
 
 ### Limitações
 
-O Tesseract pode deixar de reconhecer letras pequenas, manuscritos em papel pautado e caracteres de baixo contraste. Na validação local em CPU, uma etiqueta impressa com **CACTO** foi reconhecida após localizar a linha. Os recortes de glifos recuperaram **CASA** e um **A** isolado nas amostras avaliadas. O manuscrito em papel pautado e um **P** pintado continuaram sem leitura confiável. Brilho e textura podem produzir falsos positivos. Com `OCR_SEM_DETECCAO=0`, a ausência de `cup`, `vase` ou `potted plant` impede o OCR. Essas observações são exemplos de comportamento, sem estimativa de acurácia geral.
+O Tesseract pode deixar de reconhecer letras pequenas, manuscritos em papel pautado e caracteres de baixo contraste. Na validação local em CPU, uma etiqueta impressa com **CACTO** foi reconhecida após localizar a linha. Os recortes de glifos recuperaram **CASA** e um **A** isolado nas amostras avaliadas. O manuscrito em papel pautado e um **P** pintado continuaram sem leitura confiável. Brilho e textura podem produzir falsos positivos. Com `OCR_SEM_DETECCAO=0`, a ausência de uma detecção válida impede o OCR. Essas observações são exemplos de comportamento, sem estimativa de acurácia geral.
 
 ## Rota de consulta
 
@@ -163,10 +167,7 @@ com valores fictícios:
 }
 ```
 
-A resposta descreve a versão solicitada ou, por padrão, a versão ativa: `estado_analise` vem da
-tarefa **dessa** versão (o campo `app.fotografias.estado_analise` acompanha a tarefa alterada por
-último, de qualquer versão). Foto armazenada sem tarefa nessa versão aparece como `pendente`,
-com `tarefa: null` e `resultado: null`. Enfileire pelo UUID se quiser analisá-la na versão ativa.
+Por padrão, a API escolhe o resultado concluído da configuração ativa ou o concluído mais recente. Sem conclusão válida, mostra uma execução com reserva vigente, uma tarefa pendente ou um erro, nessa ordem. Uma tarefa concluída sem resultado válido é exibida como erro. Sem tarefa, a foto aparece como `nao_analisada`. A mesma seleção alimenta a galeria, o painel e o histórico.
 Use `?versao_pipeline=yolov8s-coco-tesseract-v3` para consultar a versão histórica exata.
 `reserva_expirada: true` indica que um worker caiu e a tarefa aguarda retomada. A resposta não
 contém chave S3, dono da reserva, credenciais ou EXIF. 401 sem JWT válido; 404 para foto
@@ -188,7 +189,7 @@ inexistente; 422 para UUID ou versão malformada. A rota apenas lê o banco.
 
 `VERSAO_PIPELINE_ANALISE` (API e worker), `LIMIAR_CONFIANCA_YOLO`, `TAMANHO_INFERENCIA_YOLO`,
 `CLASSES_INTERESSE`, `IDIOMAS_OCR`, `TEMPO_LIMITE_OCR_SEGUNDOS`, `LIMIAR_CONFIANCA_OCR`,
-`MAXIMO_REGIOES_OCR`, `OCR_SEM_DETECCAO` (`1`/`0`, padrão `0`), `DURACAO_RESERVA_SEGUNDOS`, `MAXIMO_TENTATIVAS_ANALISE`, `THREADS_INFERENCIA`,
+`MAXIMO_REGIOES_OCR`, `OCR_SEM_DETECCAO` (valor aceito `0`), `DURACAO_RESERVA_SEGUNDOS`, `MAXIMO_TENTATIVAS_ANALISE`, `THREADS_INFERENCIA`,
 `ESPERA_BASE_RETENTATIVA_SEGUNDOS`, `ESPERA_MAXIMA_RETENTATIVA_SEGUNDOS`,
 `INTERVALO_OCIOSIDADE_SEGUNDOS`, `INTERVALO_RECONCILIACAO_SEGUNDOS`,
 `RECONCILIAR_TAREFAS_ANALISE` (`1`/`0`, padrão `0`). Secret
@@ -237,7 +238,7 @@ As versões históricas são consultáveis pelo ID original. O ID v3 histórico 
 quanto ao modo de OCR aplicado, pois o modo não era gravado ali. Confira tarefas pendentes da
 versão anterior antes de trocar a versão ativa. A consulta histórica tem efeito apenas de leitura.
 
-A criação automática de tarefas para fotos já armazenadas exige `RECONCILIAR_TAREFAS_ANALISE=1`.
+A criação automática de tarefas para fotos armazenadas sem nenhuma tarefa histórica exige `RECONCILIAR_TAREFAS_ANALISE=1`.
 Mantenha o padrão `0` para enfileirar só os novos uploads e as fotos escolhidas. O worker
 continua consumindo tarefas que já estejam na fila da versão ativa.
 

@@ -1,7 +1,7 @@
 # Versão do pipeline de análise: definida UMA vez. A API enfileira e consulta esta versão;
 # o worker processa esta versão. Valores diferentes deixariam a API lendo resultados que o
 # worker não produz. Mudar a versão reprocessa as fotos preservando os resultados anteriores.
-x-versao-pipeline-analise: &versao_pipeline_analise ${VERSAO_PIPELINE_ANALISE:-yolov8s-coco-tesseract-v3}
+x-versao-pipeline-analise: &versao_pipeline_analise ${VERSAO_PIPELINE_ANALISE:-yoloworld-s-categorias-r2}
 x-ocr-sem-deteccao: &ocr_sem_deteccao ${OCR_SEM_DETECCAO:-0}
 # Etapa 3: política temporal da associação foto ↔ sensores. A API e o sincronizador precisam usar
 # os MESMOS valores (a versão da associação é derivada deles). Mudar gera nova versão, sem apagar a anterior.

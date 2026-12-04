@@ -17,6 +17,9 @@ RUN for tentativa in 1 2 3; do \
 COPY ferramentas/fixar_vocabulario.py /tmp/fixar_vocabulario.py
 RUN mkdir -p /modelos  && python -c "import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/yolov8s-worldv2.pt')" "$URL_PESOS_MUNDO"  && echo "$SHA256_PESOS_MUNDO  /tmp/yolov8s-worldv2.pt" | sha256sum -c -  && python -B /tmp/fixar_vocabulario.py /tmp/yolov8s-worldv2.pt /modelos/yolo-vasos-v4.pt  && sha256sum /modelos/yolo-vasos-v4.pt
 
+# Perfil ativo (copo, planta em vaso e vaso de planta): mesmo peso de origem, vocabulário próprio.
+RUN python -B /tmp/fixar_vocabulario.py /tmp/yolov8s-worldv2.pt /modelos/yolo-categorias.pt  && sha256sum /modelos/yolo-categorias.pt
+
 FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -52,6 +55,9 @@ RUN mkdir -p /modelos \
 # v4 (Etapa 4): YOLO-World v2-s com vocabulário de vasos fixado no estágio `vocabulario`.
 # O SHA fixa o resultado da gravação determinística; o worker confere de novo na partida.
 ARG SHA256_PESOS_VASOS=e64dae8dfd6060d281dffb8e08b5c768e5ca719b4e4ced1a3ea9f182a1f80951
+ARG SHA256_PESOS_CATEGORIAS=c384648e20ed19bbff3d915a1c466431bc61a6e7251e0553f1406cc7c02d6846
+COPY --from=vocabulario /modelos/yolo-categorias.pt /modelos/yolo-categorias.pt
+RUN echo "$SHA256_PESOS_CATEGORIAS  /modelos/yolo-categorias.pt" | sha256sum -c -  && chmod 0444 /modelos/yolo-categorias.pt
 COPY --from=vocabulario /modelos/yolo-vasos-v4.pt /modelos/yolo-vasos-v4.pt
 RUN echo "$SHA256_PESOS_VASOS  /modelos/yolo-vasos-v4.pt" | sha256sum -c -  && chmod 0444 /modelos/yolo-vasos-v4.pt
 

@@ -458,11 +458,24 @@ describe("galeria atualizada entre aparelhos", () => {
     await waitFor(() => expect(within(screen.getByRole("main")).getAllByRole("listitem")).toHaveLength(2));
     expect(chamadas.filter((caminho) => caminho === "/api/fotografias").length).toBeGreaterThan(antes);
     const cartoes = within(screen.getByRole("main")).getAllByRole("listitem");
+    expect(screen.queryByText(/Estado da análise na versão/)).not.toBeInTheDocument();
     expect(cartoes[1]).toHaveTextContent("Concluída");
     expect(cartoes[1]).toHaveTextContent("2 detecções");
     expect(cartoes[0]).toHaveTextContent("Aguardando processamento");
     expect(within(screen.getByRole("main")).queryByText(/· navegador/)).not.toBeInTheDocument();
     expect(within(screen.getByRole("main")).getAllByTitle("Horário informado pelo relógio do aparelho no momento da captura")).toHaveLength(2);
+  });
+
+  it("exibe o resultado histórico com zero detecções e diferencia a foto sem tarefa", async () => {
+    const historica = { ...itemGaleria(FOTO_ID, "concluido"), versoes_disponiveis: ["modelo-antigo"], quantidade_deteccoes: 0 };
+    const semTarefa = itemGaleria("55555555-5555-5555-5555-555555555555", "nao_analisada");
+    montarGaleria(ADMIN, () => pagina([historica, semTarefa]));
+    await entrar();
+    expect(await screen.findByText("0 detecções")).toBeInTheDocument();
+    expect(screen.getByText("Concluída", { selector: "span" })).toBeInTheDocument();
+    expect(within(screen.getAllByRole("listitem")[1]).getByText("Não analisada")).toBeInTheDocument();
+    expect(screen.queryByText("Aguardando processamento", { selector: "span" })).not.toBeInTheDocument();
+    expect(screen.queryByText("modelo-antigo")).not.toBeInTheDocument();
   });
 
   it("retornar à aba consulta a galeria novamente", async () => {

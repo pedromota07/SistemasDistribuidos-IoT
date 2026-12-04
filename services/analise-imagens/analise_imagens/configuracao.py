@@ -23,6 +23,10 @@ class PerfilDeteccao:
     sha256: str
     classes: tuple
     limiar: float
+    # Limiar mínimo mais alto para algumas classes, como pares (classe, mínimo). Sem entrada, vale `limiar`.
+    limiares_classe: tuple = ()
+    # NMS entre classes diferentes: sinônimos e objetos de distração não geram caixas sobrepostas.
+    nms_agnostico: bool = False
 
 
 # v3 (professor): YOLOv8s COCO; classes cup/vase/potted plant.
@@ -34,8 +38,24 @@ PERFIL_COCO_V3 = PerfilDeteccao("yolov8s.pt", "1f47a78bf100391c2a140b7ac73a1caae
 VERSAO_VASOS_V4 = "yoloworld-s-vasos-tesseract-v4"
 PERFIL_VASOS_V4 = PerfilDeteccao("yolo-vasos-v4.pt", "e64dae8dfd6060d281dffb8e08b5c768e5ca719b4e4ced1a3ea9f182a1f80951",
                                  ("flower pot", "plant pot", "planter"), 0.05)
+# v4.1: mesmo perfil de detecção da v4, com a recuperação ampliada de glifos no OCR.
 VERSAO_VASOS_V41 = "yoloworld-s-vasos-tesseract-v4.1"
-PERFIS_DETECCAO = {VERSAO_VASOS_V4: PERFIL_VASOS_V4, VERSAO_VASOS_V41: PERFIL_VASOS_V4}
+# Copo, planta em vaso e vaso de planta: YOLO-World v2-s com vocabulário próprio fixado no build;
+# vase/mug/bowl absorvem objetos parecidos e são descartados.
+CLASSES_CATEGORIAS = ("cup", "potted plant", "flower pot", "plant pot", "planter")
+SHA256_CATEGORIAS = "c384648e20ed19bbff3d915a1c466431bc61a6e7251e0553f1406cc7c02d6846"
+# r1: limiar único 0,20. Mantido para identificar a configuração; não gravou resultados em produção.
+VERSAO_CATEGORIAS_R1 = "yoloworld-s-categorias-r1"
+PERFIL_CATEGORIAS_R1 = PerfilDeteccao("yolo-categorias.pt", SHA256_CATEGORIAS, CLASSES_CATEGORIAS, 0.20, nms_agnostico=True)
+# r2 (ativa): vasos a partir de 0,05 (escores de vaso do YOLO-World são baixos; mesmo valor da v4) e
+# copo/planta a partir de 0,20. Escolhido no desenvolvimento do Open Images; o teste só mediu.
+VERSAO_CATEGORIAS = "yoloworld-s-categorias-r2"
+PERFIL_CATEGORIAS = PerfilDeteccao("yolo-categorias.pt", SHA256_CATEGORIAS, CLASSES_CATEGORIAS, 0.05,
+                                   limiares_classe=(("cup", 0.20), ("potted plant", 0.20)), nms_agnostico=True)
+PERFIS_DETECCAO = {VERSAO_VASOS_V4: PERFIL_VASOS_V4, VERSAO_VASOS_V41: PERFIL_VASOS_V4,
+                   VERSAO_CATEGORIAS_R1: PERFIL_CATEGORIAS_R1, VERSAO_CATEGORIAS: PERFIL_CATEGORIAS}
+# Perfis calibrados: modelo, SHA, tamanho e limiares fixos (as variáveis só podem repetir o valor do perfil).
+PERFIS_CALIBRADOS = (PERFIL_CATEGORIAS_R1, PERFIL_CATEGORIAS)
 
 
 def ocr_glifos_ampliado(versao):
@@ -83,7 +103,7 @@ def booleano(nome, padrao):
 
 
 def versao_pipeline_configurada(ocr_sem_deteccao):
-    versao = os.getenv("VERSAO_PIPELINE_ANALISE", "yolov8s-coco-tesseract-v3")
+    versao = os.getenv("VERSAO_PIPELINE_ANALISE", VERSAO_CATEGORIAS)
     sufixo = SUFIXOS_OCR[1 if ocr_sem_deteccao else 0]
     if not versao.endswith(SUFIXOS_OCR):
         versao += sufixo
@@ -124,14 +144,22 @@ class ConfiguracaoWorker:
     nome_banco: str
     threads_inferencia: int
     ocr_sem_deteccao: bool = False
+    limiares_classe: tuple = ()
+    nms_agnostico: bool = False
     dono: str = field(default_factory=identificador_worker)
     reconciliar_fotografias: bool = False
 
     @classmethod
     def ambiente(cls):
         ocr_sem_deteccao = booleano("OCR_SEM_DETECCAO", False)
+        if ocr_sem_deteccao:
+            raise ConfiguracaoInvalida("OCR_SEM_DETECCAO")
         versao = versao_pipeline_configurada(ocr_sem_deteccao)
         perfil = perfil_deteccao(versao)
+        if perfil in PERFIS_CALIBRADOS and (
+                (os.getenv("TAMANHO_INFERENCIA_YOLO") or "640") != "640" or
+                decimal("LIMIAR_CONFIANCA_YOLO", perfil.limiar, 0, 1) != perfil.limiar):
+            raise ConfiguracaoInvalida("perfil_categorias")
         idiomas = os.getenv("IDIOMAS_OCR") or "por+eng"
         classes = tuple(c.strip() for c in (os.getenv("CLASSES_INTERESSE") or ",".join(perfil.classes)).split(",") if c.strip())
         sha256 = os.getenv("SHA256_MODELO_YOLO") or perfil.sha256
@@ -141,6 +169,8 @@ class ConfiguracaoWorker:
                 or not re.fullmatch(r"[0-9a-f]{64}", sha256) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", caminho.name)):
             raise ConfiguracaoInvalida("parametros")
         # Com OCR condicionado à detecção, as classes definem quando há OCR: ficam as do perfil.
+        if perfil in PERFIS_CALIBRADOS and (caminho.name != perfil.arquivo or sha256 != perfil.sha256):
+            raise ConfiguracaoInvalida("modelo_categorias")
         if not ocr_sem_deteccao and set(classes) != set(perfil.classes):
             raise ConfiguracaoInvalida("CLASSES_INTERESSE")
         return cls(
@@ -163,6 +193,7 @@ class ConfiguracaoWorker:
             nome_banco=os.getenv("NOME_BANCO_METADADOS", "agricultura"),
             threads_inferencia=inteiro("THREADS_INFERENCIA", 2, 1, 16),
             ocr_sem_deteccao=ocr_sem_deteccao,
+            limiares_classe=perfil.limiares_classe, nms_agnostico=perfil.nms_agnostico,
             reconciliar_fotografias=booleano("RECONCILIAR_TAREFAS_ANALISE", False),
         )
 

@@ -1,4 +1,4 @@
-import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { devices, expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -29,6 +29,25 @@ async function irPara(page: Page, caminho: string) {
     window.history.pushState({}, "", destino);
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, caminho);
+}
+
+/** Seção identificada pelo título exato (h2), sem casar com seções que só citam o texto. */
+function secao(page: Page, titulo: string) {
+  return page.locator("section").filter({ has: page.getByRole("heading", { name: titulo, exact: true }) });
+}
+
+/** Abre o único bloco recolhido (<details>) com esse resumo na região, clicando no resumo como o usuário faria.
+ *  Idempotente: a SPA reaproveita o DOM ao navegar entre fotos, então o bloco pode já estar aberto. */
+async function abrirDetalhes(regiao: Locator, resumo: string) {
+  const bloco = regiao.locator("details").filter({ has: regiao.page().locator(":scope > summary", { hasText: resumo }) });
+  await expect(bloco).toHaveCount(1);
+  if (!(await bloco.evaluate((elemento) => (elemento as HTMLDetailsElement).open))) await bloco.locator(":scope > summary").click();
+  await expect(bloco).toHaveAttribute("open", "");
+}
+
+/** Valor (<dd>) que segue o termo (<dt>) de uma lista de definição. */
+function valorDefinicao(regiao: Locator, termo: RegExp) {
+  return regiao.locator("dt").filter({ hasText: termo }).locator("xpath=following-sibling::dd[1]");
 }
 
 test.describe("@fase1 antes da análise", () => {
@@ -168,12 +187,16 @@ test.describe("@fase1 antes da análise", () => {
       await expect(galeria.locator("main ul > li")).toHaveCount(3, { timeout: 45_000 });
       await expect(galeria.locator("main ul > li").first().getByText("· navegador")).toBeVisible();
 
-      // Metadados de origem e instante corretos (horário do quadro, não do recebimento).
+      // Metadados de origem e instante corretos (horário do quadro, não do recebimento), nos detalhes técnicos recolhidos.
       await link.click();
-      const metadados = page.locator("section").filter({ hasText: "Metadados" });
-      await expect(metadados.getByText("Declarado pelo navegador", { exact: true }).first()).toBeVisible();
-      await expect(metadados.getByText("Captura (declarada pelo navegador)", { exact: true }).first()).toBeVisible();
-      const textoCaptura = await metadados.getByText(/\(UTC-03:00\)$/).first().textContent();
+      const metadados = secao(page, "Metadados");
+      await abrirDetalhes(metadados, "Detalhes técnicos");
+      const tecnicos = metadados.locator("details");
+      await expect(valorDefinicao(tecnicos, /^Fonte do horário$/)).toHaveText("Relógio do dispositivo");
+      // Horário civil no deslocamento declarado pelo aparelho (formatado sem Intl, logo sem vírgula).
+      const capturaDeclarada = valorDefinicao(tecnicos, /^Captura \(declarada pelo navegador\)$/);
+      await expect(capturaDeclarada).toHaveText(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2} \(UTC-03:00\)$/);
+      const textoCaptura = await capturaDeclarada.textContent();
       const [dia, mes, ano, hora, minuto, segundo] = textoCaptura!.match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})/)!.slice(1).map(Number);
       const instante = Date.UTC(ano, mes - 1, dia, hora + 3, minuto, segundo);
       expect(Math.abs(instante - antesDaCaptura)).toBeLessThan(120_000);
@@ -211,6 +234,7 @@ test.describe("@fase2 após a análise", () => {
     const page = cliente;
     await irPara(page, `/fotografias/${fotos.casa}`);
     await expect(page.locator("section").filter({ hasText: "Análise" }).getByText("Concluída").first()).toBeVisible();
+    await expect(page.getByText("Versão do pipeline", { exact: true })).toHaveCount(0);
     const titulo = page.getByRole("heading", { name: /Detecções \(\d+\)/ });
     await expect(titulo).toBeVisible();
     const quantidade = Number((await titulo.textContent())!.match(/\((\d+)\)/)![1]);
@@ -224,7 +248,9 @@ test.describe("@fase2 após a análise", () => {
       expect(caixa.left).toBeGreaterThanOrEqual(area!.x - 1);
       expect(caixa.right).toBeLessThanOrEqual(area!.x + area!.width + 1);
     }
-    await expect(page.getByText("Orientação EXIF")).toBeVisible();
+    const metadados = secao(page, "Metadados");
+    await abrirDetalhes(metadados, "Detalhes técnicos");
+    await expect(metadados.getByText("Orientação EXIF", { exact: true })).toBeVisible();
   });
 
   test("orientação EXIF 6: imagem e caixas giradas juntas; horário de captura com fuso", async () => {
@@ -232,19 +258,24 @@ test.describe("@fase2 após a análise", () => {
     const page = admin;
     await irPara(page, `/fotografias/${fotos.rotacionada}`);
     await expect(page.getByText("Orientação EXIF 6 aplicada à imagem e às caixas.")).toBeVisible();
-    const dimensoes = await page.locator("figure canvas").evaluate((c) => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height]);
-    const viewBox = await page.locator("figure svg").getAttribute("viewBox");
-    expect(viewBox).toBe(`0 0 ${dimensoes[0]} ${dimensoes[1]}`);
+    // O bitmap é decodificado assincronamente. Aguarde as dimensões da imagem desenhada.
+    await expect.poll(() => page.locator("figure").evaluate((figura) => {
+      const canvas = figura.querySelector("canvas")!;
+      return figura.querySelector("svg")?.getAttribute("viewBox") === `0 0 ${canvas.width} ${canvas.height}`;
+    })).toBe(true);
     const imagem = await page.locator("figure canvas").boundingBox();
     const sobreposicao = await page.locator("figure svg").boundingBox();
     expect(imagem).not.toBeNull();
     expect(sobreposicao).toEqual(imagem);
-    const metadados = page.locator("section").filter({ hasText: "Metadados" });
-    await expect(metadados.getByText("EXIF com fuso")).toBeVisible();
-    await expect(metadados.getByText("20/11/2026 09:00:00 (UTC-03:00)").first()).toBeVisible();
-    const dimensoesArquivo = await metadados.getByText(/× .* px/).textContent();
+    const metadados = secao(page, "Metadados");
+    await abrirDetalhes(metadados, "Detalhes técnicos");
+    const tecnicos = metadados.locator("details");
+    await expect(valorDefinicao(tecnicos, /^Fonte do horário$/)).toHaveText("EXIF com fuso");
+    await expect(valorDefinicao(tecnicos, /^Captura \(EXIF original\)$/)).toHaveText("20/11/2026 09:00:00 (UTC-03:00)");
+    const dimensoesArquivo = await valorDefinicao(metadados, /^Dimensões$/).textContent();
     const [largura, altura] = dimensoesArquivo!.match(/(\d+) × (\d+)/)!.slice(1).map(Number);
-    expect(dimensoes).toEqual([altura, largura]);
+    await expect(page.locator("figure canvas")).toHaveJSProperty("width", altura);
+    await expect(page.locator("figure canvas")).toHaveJSProperty("height", largura);
   });
 
   test("histórico integrado: foto com captura confiável, sem correlação inventada", async () => {
@@ -261,26 +292,29 @@ test.describe("@fase2 após a análise", () => {
     await irPara(page, `/fotografias/${fotos.captura}`);
     await expect(page.locator("section").filter({ hasText: "Análise" }).getByText("Concluída").first()).toBeVisible();
     await expect(page.getByRole("heading", { name: /Detecções \(\d+\)/ })).toBeVisible();
-    await expect(page.locator("section").filter({ hasText: "Metadados" }).getByText("Declarado pelo navegador", { exact: true }).first()).toBeVisible();
+    const metadados = secao(page, "Metadados");
+    await abrirDetalhes(metadados, "Detalhes técnicos");
+    await expect(valorDefinicao(metadados.locator("details"), /^Fonte do horário$/)).toHaveText("Relógio do dispositivo");
   });
 
   test("associação ambiental persistida: captura do navegador e foto sem horário", async () => {
     const { fotos } = lerEstado();
     const page = admin;
     await irPara(page, `/fotografias/${fotos.captura}`);
-    const secao = page.locator("section").filter({ has: page.getByRole("heading", { name: "Associação ambiental" }) });
-    await expect(secao.getByText("Sincronizado", { exact: true })).toBeVisible();
-    await expect(secao.getByText("Confirmada no InfluxDB")).toBeVisible();
-    await expect(secao.getByText("Declarado pelo navegador")).toBeVisible();
-    const linhas = secao.getByRole("row");
-    await expect(linhas).toHaveCount(4);
-    for (const nome of ["Temperatura", "Umidade", "Pressão"]) await expect(secao.getByRole("cell", { name: nome })).toBeVisible();
+    const associacao = secao(page, "Associação ambiental");
+    // Um cartão por grandeza; sincronização, verificação no InfluxDB e estados por grandeza nos detalhes técnicos.
+    for (const nome of ["Temperatura", "Umidade", "Pressão"]) await expect(associacao.getByText(nome, { exact: true })).toBeVisible();
+    await abrirDetalhes(associacao, "Detalhes técnicos");
+    await expect(associacao.getByText("Sincronizado", { exact: true })).toBeVisible();
+    await expect(associacao.getByText("Confirmada no InfluxDB")).toBeVisible();
+    await expect(associacao.getByText("Relógio do dispositivo")).toBeVisible();
     // Cada grandeza: correspondência real (sensor da leitura) ou ausência explícita; nunca valor sem estado.
-    const estados = await secao.locator("tbody tr td:last-child").allTextContents();
+    const estados = await associacao.locator("details li").allTextContents();
+    expect(estados).toHaveLength(3);
     expect(estados.every((texto) => /Correspondência encontrada|Sem leitura na tolerância/.test(texto))).toBe(true);
     await irPara(page, `/fotografias/${fotos.casa}`);
-    const semHorario = page.locator("section").filter({ has: page.getByRole("heading", { name: "Associação ambiental" }) });
-    await expect(semHorario.getByText("Sem horário de captura.")).toBeVisible();
+    const semHorario = secao(page, "Associação ambiental");
+    await expect(semHorario.getByText(/Sem horário de captura\. Não é possível associar as leituras ambientais/)).toBeVisible();
     await expect(semHorario.getByText("Horário não utilizável")).toHaveCount(3);
   });
 
@@ -320,7 +354,8 @@ test.describe("@fase2 após a análise", () => {
     await page.getByRole("link", { name: /Sensores/ }).click();
     await expect(page.getByRole("img", { name: "Gráfico de Temperatura" }).locator("canvas")).toBeVisible();
     await expect(page.getByText("Campo ausente no período")).toBeVisible();
-    await expect(page.getByText("Unidades não confirmadas pela origem")).toBeVisible();
+    await abrirDetalhes(page.locator("main"), "Detalhes da consulta");
+    await expect(page.getByText("Unidades não confirmadas; alerta indisponível.")).toBeVisible();
   });
 
   test("layout móvel: menu recolhível e sem rolagem horizontal", async () => {

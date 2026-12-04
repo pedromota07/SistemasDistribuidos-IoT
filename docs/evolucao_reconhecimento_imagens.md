@@ -4,15 +4,15 @@
 
 A versão `yoloworld-s-vasos-tesseract-v4.1` mantém o perfil e os pesos YOLO-World da v4. O OCR de cena ganha uma segunda tentativa somente se o reconhecimento original retornar sem texto. A recuperação usa margem de 20% por lado, depois normalização de iluminação. Mantém a concordância PSM 10/8 e os limiares de confiança existentes; as caixas são remapeadas à imagem original. Não altera os bytes armazenados. As versões anteriores preservam seu comportamento.
 
-A configuração de avaliação do OCR independente é:
+O OCR é sempre condicionado ao YOLO: só executa depois de uma detecção válida. O modo independente (`OCR_SEM_DETECCAO=1`) não é aceito: o worker e a API recusam essa configuração na partida. Para avaliar a v4.1 em ambiente de teste:
 
 ```dotenv
 VERSAO_PIPELINE_ANALISE=yoloworld-s-vasos-tesseract-v4.1
-OCR_SEM_DETECCAO=1
+OCR_SEM_DETECCAO=0
 RECONCILIAR_TAREFAS_ANALISE=0
 ```
 
-Usar primeiro em ambiente de teste. O modo independente permite reconhecer inscrições mesmo quando o detector não encontra o recipiente; confirmar se o requisito da disciplina permite esse modo antes de ativar no ambiente de apresentação. Para manter OCR condicionado à detecção, usar OCR_SEM_DETECCAO=0. O sufixo da versão distingue os dois modos. Não reprocessar o acervo em massa. Verificar o hash dos pesos no build e usar a mesma versão de pipeline nos serviços que produzem/consomem resultados. Não alterar o InfluxDB para esta etapa.
+A recuperação de glifos vale somente para a v4.1. O perfil ativo, `yoloworld-s-categorias-r2` (copo, planta em vaso e vaso de planta), mantém o OCR original. Não reprocessar o acervo em massa. Verificar o hash dos pesos no build e usar a mesma versão de pipeline nos serviços que produzem/consomem resultados. Não alterar o InfluxDB para esta etapa.
 
 ## Resultados dos experimentos locais
 
@@ -28,4 +28,4 @@ Priorizar imagens reais de celular e webcam dos recipientes usados no projeto. A
 
 Reproduzir o piloto em ambiente descartável, sem banco nem rede. Usar YOLOv8s COCO com hash verificado, dataset YOLO com classes cup, vase, potted plant; imgsz=416, batch=2, freeze=10, AdamW, lr0=0.0005, workers=0, seed=42. Na CPU do notebook, usar uma thread PyTorch e uma interop, desabilitar MKL-DNN e modo determinístico. Na combinação Ultralytics 8.3.40 / NumPy 2.4.6, a validação precisa de compatibilidade com np.trapezoid no lugar de np.trapz (apenas processo de treino). Começar com teste curto antes de ampliar épocas. Registrar métricas e hash de best.pt; não publicar pesos sem aprovação.
 
-Critério: medir acertos de classe, localização das caixas, falsos positivos, OCR exato e tempo de processamento em novas fotos de celular e notebook. A meta de reconhecimento é superior a 90%, não um resultado já comprovado. A detecção e o OCR devem continuar independentes na avaliação, para localizar falhas de cada componente.
+Critério: medir acertos de classe, localização das caixas, falsos positivos, OCR exato e tempo de processamento em novas fotos de celular e notebook. A meta de reconhecimento é superior a 90%, não um resultado já comprovado. Na avaliação offline, medir a detecção e o OCR separadamente, para localizar as falhas de cada componente. No serviço, o OCR continua condicionado à detecção.

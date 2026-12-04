@@ -107,7 +107,7 @@ exigiria cookie HttpOnly + proteção CSRF na API, o que fica para uma etapa pr�
 
 Estados sempre aparecem com texto e ícone, nunca só com cor. Sem dados, a tela diz o motivo real:
 "Sem dados no período", "Origem dos sensores não configurada", "Aguardando processamento",
-"Sem tarefa nesta versão" etc. Em erro, a tela mostra o código HTTP, o `codigo` da API e o
+"Não analisada" etc. Em erro, a tela mostra o código HTTP, o `codigo` da API e o
 identificador da requisição, para rastreio nos logs.
 
 ### Horários
@@ -138,10 +138,10 @@ As rotas novas desta etapa são todas de leitura. Nenhuma altera schema, além d
 
 | Rota | Regras |
 | --- | --- |
-| `GET /api/fotografias` | `limite` 1 a 100 (padrão 24); `cursor` opaco; `ordenar=enviada_em\|capturada_em_utc` (decrescente, desempate por `foto_id`); filtros `estado_armazenamento`, `estado_analise` (da versão ativa), `inicio`/`fim` RFC 3339 com fuso. Uma consulta por página, sem N+1. Devolve `quantidade_deteccoes`, `texto_ocr_encontrado` e `versoes_disponiveis` (versões com resultado). Nunca devolve chave S3, bucket, hash ou chave de idempotência. |
+| `GET /api/fotografias` | `limite` 1 a 100 (padrão 24); `cursor` opaco; `ordenar=enviada_em\|capturada_em_utc` (decrescente, desempate por `foto_id`); filtros `estado_armazenamento`, `estado_analise` (da análise principal), `inicio`/`fim` RFC 3339 com fuso. Uma consulta por página, sem N+1. Devolve `quantidade_deteccoes`, `texto_ocr_encontrado` e `versoes_disponiveis` (versões com resultado). Nunca devolve chave S3, bucket, hash ou chave de idempotência. |
 | `GET /usuarios` | Só administrador; paginação por (`criado_em`, `identificador`); filtros `papel`, `ativo`. |
 | `GET /api/fotografias/{id}/analise` | Campo novo `versoes_disponiveis` (versões com tarefa, mais recente primeiro). |
-| `GET /api/painel/resumo` | Contagens por estado de armazenamento, por estado da análise na versão ativa e por fonte de horário; 10 tarefas atualizadas mais recentemente; só informa se a origem de sensores está configurada, sem consultá-la. |
+| `GET /api/painel/resumo` | Contagens por estado de armazenamento, por estado da análise principal e por fonte de horário; 10 tarefas atualizadas mais recentemente; só informa se a origem de sensores está configurada, sem consultá-la. |
 | `GET /api/historico-integrado` | Mesma janela de `/api/sensores/leituras`; `tolerancia_segundos` de 0 a 3600 (padrão 600). As leituras são buscadas com a tolerância de margem nas bordas. Fotos com `capturada_em_utc` no período (até 200) e fotos sem horário confiável enviadas no período (até 200, não correlacionadas). Falha da origem não derruba a resposta: `sensores.estado` = `nao_configurado` ou `indisponivel`, com `codigo`. |
 | `GET /api/sistema/estado` | Só administrador. `api`; `banco_metadados` (`SELECT 1`); `armazenamento_fotografias` (`HEAD` do último objeto com a credencial de leitura); `origem_sensores` (consulta de 1 minuto, ou `nao_configurado`); `worker_analise` sempre `desconhecido`, com a última conclusão e a fila apenas como observação. Resultado reaproveitado por 15 s. Sem hosts, DSNs, nomes de bucket ou mensagens de exceção. |
 

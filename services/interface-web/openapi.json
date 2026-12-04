@@ -495,6 +495,7 @@
        "anyOf": [
         {
          "enum": [
+          "nao_analisada",
           "pendente",
           "processando",
           "concluido",
@@ -1028,6 +1029,7 @@
      "estado_analise": {
       "type": "string",
       "enum": [
+       "nao_analisada",
        "pendente",
        "processando",
        "concluido",
@@ -1075,6 +1077,21 @@
       "type": "array",
       "title": "Versoes Disponiveis",
       "default": []
+     },
+     "reprocessamento": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "pendente",
+         "processando"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reprocessamento"
      }
     },
     "type": "object",
@@ -1169,6 +1186,22 @@
      "indice": {
       "type": "integer",
       "title": "Indice"
+     },
+     "categoria": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "copo",
+         "planta_em_vaso",
+         "vaso_de_planta"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Categoria"
      },
      "classe": {
       "type": "string",
@@ -1372,6 +1405,7 @@
      "estado_analise": {
       "type": "string",
       "enum": [
+       "nao_analisada",
        "pendente",
        "processando",
        "concluido",
@@ -1546,6 +1580,7 @@
      "estado_analise": {
       "type": "string",
       "enum": [
+       "nao_analisada",
        "pendente",
        "processando",
        "concluido",

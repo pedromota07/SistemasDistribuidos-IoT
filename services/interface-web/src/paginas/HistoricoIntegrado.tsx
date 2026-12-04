@@ -9,7 +9,7 @@ import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
 import { camposParaExibicao, formatarValorAmbiental } from "../util/monitoramento";
 import { seriesPorCampo } from "./Sensores";
 import { formatarDiferenca, formatarInstante, localParaRfc3339, periodoRecente } from "../util/datas";
-import { CAMPO_SENSOR, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo, rotuloSincronizacao } from "../util/rotulos";
+import { CAMPO_SENSOR, ESTADO_ANALISE, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo, rotuloSincronizacao } from "../util/rotulos";
 import type { ItemFotografia } from "../api/tipos";
 
 // Instante usado na correlação: EXIF com fuso ou, identificado, o declarado pelo navegador.
@@ -120,6 +120,7 @@ export function HistoricoIntegrado() {
                                 armazenada={foto.estado_armazenamento === "armazenado"} />
                               {foto.foto_id.slice(0, 8)}
                             </Link>
+                            <div><Selo rotulo={ESTADO_ANALISE[foto.estado_analise]} /></div>
                           </td>
                           <td className="py-1.5 text-xs">
                             <span className="flex flex-col gap-1">
@@ -167,6 +168,7 @@ export function HistoricoIntegrado() {
                       <Link to={`/fotografias/${foto.foto_id}`} className="inline-flex items-center gap-2 rounded border border-slate-200 px-2 py-1 text-xs hover:border-slate-400">
                         <span className="font-mono">{foto.foto_id.slice(0, 8)}</span>
                         <Selo rotulo={FONTE_HORARIO[foto.fonte_horario]} />
+                        <Selo rotulo={ESTADO_ANALISE[foto.estado_analise]} />
                         <span className="text-slate-500">envio {formatarInstante(foto.enviada_em)}</span>
                       </Link>
                     </li>

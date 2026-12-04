@@ -1,3 +1,4 @@
+import { NOMES_CATEGORIAS } from "../util/rotulos";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Deteccao } from "../api/tipos";
 import {
@@ -88,7 +89,7 @@ export function VisualizadorAnalise({ blob, orientacao, original, deteccoes, sel
                 <text x={caixa.x_min + espessura} y={Math.max(caixa.y_min - espessura * 2, espessura * 8)}
                   fill="#fff" stroke={cor} strokeWidth={espessura * 3} paintOrder="stroke"
                   fontSize={espessura * 7} fontFamily="ui-sans-serif, system-ui" fontWeight={600}>
-                  #{deteccao.indice} {deteccao.classe} {deteccao.confianca.toFixed(2)}
+                  #{deteccao.indice} {deteccao.categoria ? NOMES_CATEGORIAS[deteccao.categoria] : deteccao.classe} {deteccao.confianca.toFixed(2)}
                 </text>
               </g>
             );

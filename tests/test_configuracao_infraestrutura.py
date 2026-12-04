@@ -145,4 +145,4 @@ class TestConfiguracaoInfra(unittest.TestCase):
         api = (raiz / "services/auth-api/auth_service/repositorio_fotografias.py").read_text(encoding="utf-8")
         worker = (raiz / "services/analise-imagens/analise_imagens/configuracao.py").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'^VERSAO_PIPELINE_PADRAO = "([^"]+)"$', api, re.M), [padrao])
-        self.assertEqual(re.findall(r'"VERSAO_PIPELINE_ANALISE", "([^"]+)"', worker), [padrao])
+        self.assertEqual(re.findall(r'^VERSAO_CATEGORIAS = "([^"]+)"$', worker, re.M), [padrao])

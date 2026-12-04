@@ -87,20 +87,34 @@ class TestConsultaAnalises(unittest.TestCase):
         self.assertEqual(self.cliente.get(rota, headers=cabecalho, params={"versao_pipeline": "../x"}).status_code, 422)
         self.assertEqual(self.repositorio.chamadas, 1)
 
+    def test_reprocessamento_so_acompanha_resultado_principal_concluido(self):
+        foto = {"foto_id": str(uuid.uuid4()), "estado_analise": "concluido", "estado_armazenamento": "armazenado"}
+        resultado = {"modelo": "yolov8s.pt", "modelo_sha256": "a" * 64, "limiar_confianca": 0.35, "tamanho_inferencia": 640,
+                     "classes_interesse": ["cup"], "largura": 10, "altura": 10, "estado_ocr": "nao_executado",
+                     "texto_ocr": None, "idiomas_ocr": None, "versao_tesseract": None, "duracao_ms": 5, "concluido_em": AGORA}
+        concluida = montar_analise(foto, tarefa("concluido", concluido_em=AGORA), resultado, [], "v-antiga",
+                                   ["v-ativa", "v-antiga"], "processando")
+        self.assertEqual((concluida.estado_analise, concluida.reprocessamento, concluida.versao_pipeline),
+                         ("concluido", "processando", "v-antiga"))
+        pendente = montar_analise(foto, tarefa("pendente"), None, [], "v-ativa", ["v-ativa"], "pendente")
+        self.assertEqual((pendente.estado_analise, pendente.reprocessamento), ("pendente", None))
+
     def test_versao_ativa_distingue_modo_e_recusa_rotulo_incompativel(self):
         base = "yolov8s-coco-tesseract-v3"
-        for modo, sufixo in (("0", "-ocr-det"), ("1", "-ocr-sempre")):
-            with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": base, "OCR_SEM_DETECCAO": modo}):
-                self.assertEqual(versao_pipeline_configurada(), base + sufixo)
+        with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": base, "OCR_SEM_DETECCAO": "0"}):
+            self.assertEqual(versao_pipeline_configurada(), base + "-ocr-det")
+        with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": base, "OCR_SEM_DETECCAO": "1"}):
+            with self.assertRaises(ValueError):
+                versao_pipeline_configurada()
         with patch.dict(os.environ, {"VERSAO_PIPELINE_ANALISE": base + "-ocr-sempre", "OCR_SEM_DETECCAO": "0"}):
             with self.assertRaises(ValueError):
                 versao_pipeline_configurada()
 
     def test_estados_pendente_processando_erro_e_sem_tarefa(self):
         casos = [("pendente", tarefa("pendente", proxima_execucao=AGORA)),
-                 ("processando", tarefa("processando", iniciado_em=AGORA, reserva_expirada=True)),
+                 ("processando", tarefa("processando", iniciado_em=AGORA, reserva_expirada=False)),
                  ("erro", tarefa("erro", tentativas=3, concluido_em=AGORA, erro_codigo="objeto_divergente")),
-                 ("pendente", None)]
+                 ("nao_analisada", None)]
         for estado, dados in casos:
             foto_id = self.registrar(estado, dados)
             for usuario in (self.cliente_humano, self.administrador):
@@ -152,7 +166,7 @@ class TestConsultaAnalises(unittest.TestCase):
         # fotografias.estado_analise = "concluido" veio da v1; a versão consultada ainda não tem tarefa.
         foto_id = self.registrar("concluido", None)
         corpo = self.cliente.get(f"/api/fotografias/{foto_id}/analise", headers=self.cabecalho(self.cliente_humano)).json()
-        self.assertEqual((corpo["estado_analise"], corpo["tarefa"], corpo["resultado"]), ("pendente", None, None))
+        self.assertEqual((corpo["estado_analise"], corpo["tarefa"], corpo["resultado"]), ("nao_analisada", None, None))
         foto_id = self.registrar("concluido", tarefa("processando", iniciado_em=AGORA))
         corpo = self.cliente.get(f"/api/fotografias/{foto_id}/analise", headers=self.cabecalho(self.cliente_humano)).json()
         self.assertEqual(corpo["estado_analise"], "processando")

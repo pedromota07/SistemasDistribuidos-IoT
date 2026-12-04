@@ -17,12 +17,12 @@ export function VisaoGeral() {
   return (
     <>
       <Cabecalho titulo="Visão geral"
-        descricao={<>Atualizado {formatarRelativo(dados.gerado_em)} · versão do pipeline <span className="font-mono">{rotuloVersao(dados.versao_pipeline)}</span></>} />
+        descricao={<>Atualizado {formatarRelativo(dados.gerado_em)}</>} />
       <MonitoramentoAmbiental habilitado={dados.sensores.origem_configurada} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metrica rotulo="Fotografias" valor={fotos.total}
           detalhe={fotos.ultima_enviada_em ? `Último envio ${formatarRelativo(fotos.ultima_enviada_em)}` : "Nenhum envio registrado"} />
-        <Metrica rotulo="Análises concluídas" valor={analise.concluido ?? 0} detalhe={`Na versão ${rotuloVersao(dados.versao_pipeline)}`} />
+        <Metrica rotulo="Análises concluídas" valor={analise.concluido ?? 0} />
         <Metrica rotulo="Aguardando ou em processamento" valor={(analise.pendente ?? 0) + (analise.processando ?? 0)}
           detalhe={`${analise.processando ?? 0} em processamento`} />
         <Metrica rotulo="Análises com erro" valor={analise.erro ?? 0} />
@@ -75,7 +75,7 @@ export function VisaoGeral() {
               <tbody className="divide-y divide-slate-100">
                 {dados.ultimas_tarefas.map((tarefa) => (
                   <tr key={`${tarefa.foto_id}-${tarefa.versao_pipeline}`}>
-                    <td className="py-1.5"><Link className="font-mono text-xs text-destaque underline" to={`/fotografias/${tarefa.foto_id}?versao=${encodeURIComponent(tarefa.versao_pipeline)}`}>{tarefa.foto_id.slice(0, 8)}</Link></td>
+                    <td className="py-1.5"><Link className="font-mono text-xs text-destaque underline" to={`/fotografias/${tarefa.foto_id}`}>{tarefa.foto_id.slice(0, 8)}</Link></td>
                     <td className="py-1.5 font-mono text-xs">{rotuloVersao(tarefa.versao_pipeline)}</td>
                     <td className="py-1.5"><Selo rotulo={ESTADO_ANALISE[tarefa.estado]} titulo={descreverCodigo(tarefa.erro_codigo) ?? undefined} /></td>
                     <td className="py-1.5 tabular-nums">{tarefa.tentativas}</td>

@@ -7,6 +7,7 @@ export interface RotuloEstado {
 }
 
 export const ESTADO_ANALISE: Record<string, RotuloEstado> = {
+  nao_analisada: { texto: "Não analisada", tom: "neutro" },
   pendente: { texto: "Aguardando processamento", tom: "neutro" },
   processando: { texto: "Processando", tom: "info" },
   concluido: { texto: "Concluída", tom: "sucesso" },
@@ -27,7 +28,7 @@ export const ESTADO_OCR: Record<string, RotuloEstado> = {
 };
 
 export const MOTIVO_OCR: Record<string, string> = {
-  sem_deteccao_relevante: "Nenhuma classe de interesse detectada nesta versão do pipeline.",
+  sem_deteccao_relevante: "Nenhum objeto de interesse detectado; o OCR só é executado após uma detecção válida.",
   limite_regioes_ocr: "Região acima do limite de regiões com OCR.",
 };
 
@@ -128,6 +129,8 @@ export const CODIGO_FALHA: Record<string, string> = {
   erro_http_origem: "A origem dos sensores respondeu com erro.",
   resposta_externa_invalida: "Resposta inválida da origem dos sensores.",
   erro_parcial_origem: "A origem dos sensores devolveu erro parcial.",
+  resultado_ausente: "A tarefa terminou sem resultado gravado.",
+  ocr_falhou: "O reconhecimento de texto (OCR) falhou.",
   arquivo_grande: "Arquivo acima de 8 MiB.",
   arquivo_vazio: "Arquivo vazio.",
   formato_nao_suportado: "Formato não aceito. Envie JPEG ou PNG.",
@@ -171,3 +174,5 @@ export function descreverCodigo(codigo: string | null | undefined) {
 export function rotuloVersao(versao: string) {
   return versao.replace(/^yolov8s-coco-tesseract-/, "");
 }
+
+export const NOMES_CATEGORIAS = { copo: "Copo", planta_em_vaso: "Planta em vaso", vaso_de_planta: "Vaso de planta" };

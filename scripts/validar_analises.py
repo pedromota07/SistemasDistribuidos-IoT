@@ -4,7 +4,7 @@
    deixa amostras reais enviadas e pendentes.
 2. Worker REAL (analise-imagens --uma-vez) sobre o banco isolado: YOLOv8 + Tesseract de verdade.
 3. Verificação pela API dos resultados persistidos pelo worker real.
-4. Provas diretas no contêiner do worker: --verificar, --prova-real (YOLO+OCR) e --ocr-direto.
+4. Provas diretas no contêiner do worker: --verificar e --prova-real (YOLO com OCR condicionado).
 
 As amostras ficam em .local/amostras-analise (ignorado pelo Git).
 """
@@ -56,8 +56,7 @@ def main():
                                                 "verificar", banco, json.dumps(fotos))
         evidencia["verificacao_api"] = {**verificacao, "codigo_saida": codigo_verificacao}
     for rotulo, comando in (("verificar", ["--verificar"]),
-                            ("prova_real", ["--prova-real", "/amostras/coco_000000000139.jpg", "/amostras/placa_texto.png", ASSET_ULTRALYTICS]),
-                            ("ocr_direto", ["--ocr-direto", "/amostras/placa_texto.png"])):
+                            ("prova_real", ["--prova-real", "/amostras/coco_000000000139.jpg", "/amostras/placa_texto.png", ASSET_ULTRALYTICS])):
         codigo_prova, prova = rodar("analise-imagens", "python", "-B", "-m", "analise_imagens.main", *comando, perfil="infra-v2")
         evidencia[rotulo] = {**prova, "codigo_saida": codigo_prova}
     pasta = RAIZ / ".local"
@@ -66,7 +65,7 @@ def main():
     print(json.dumps(evidencia, ensure_ascii=False))
     print("Evidência sem segredos: " + str(caminho.relative_to(RAIZ)))
     aprovado = (evidencia["integracao"].get("sucesso") and evidencia.get("verificacao_api", {}).get("sucesso")
-                and all(evidencia[r]["codigo_saida"] == 0 for r in ("verificar", "prova_real", "ocr_direto")))
+                and all(evidencia[r]["codigo_saida"] == 0 for r in ("verificar", "prova_real")))
     if not aprovado:
         raise SystemExit("Validação da análise não aprovada; dados de teste mantidos para diagnóstico.")
 

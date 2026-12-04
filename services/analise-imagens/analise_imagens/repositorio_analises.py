@@ -35,9 +35,10 @@ class RepositorioAnalises:
             cursor = conexao.execute(
                 "INSERT INTO app.tarefas_analise(foto_id, versao_pipeline, maximo_tentativas) "
                 "SELECT f.foto_id, %s, %s FROM app.fotografias f WHERE f.estado_armazenamento='armazenado' "
+                "AND (%s::uuid IS NOT NULL OR NOT EXISTS (SELECT 1 FROM app.tarefas_analise t WHERE t.foto_id=f.foto_id)) "
                 "AND f.foto_id=COALESCE(%s::uuid, f.foto_id) "
                 "ON CONFLICT (foto_id, versao_pipeline) DO NOTHING",
-                (self.configuracao.versao_pipeline, self.configuracao.maximo_tentativas, foto_id))
+                (self.configuracao.versao_pipeline, self.configuracao.maximo_tentativas, foto_id, foto_id))
             return cursor.rowcount
 
     def encerrar_reservas_esgotadas(self):

@@ -1,17 +1,17 @@
 import { ArrowLeft, Download } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { LIMITE_ACOMPANHAMENTO_MS, useAnalise, useFotografia } from "../api/consultas";
 import type { Analise, Fotografia } from "../api/tipos";
 import {
-  Aviso, Botao, Cabecalho, Carregando, FalhaConsulta, ListaDefinicao, Secao, Selecao, Selo, Vazio,
+  Aviso, Botao, Cabecalho, Carregando, FalhaConsulta, ListaDefinicao, Secao, Selo, Vazio,
 } from "../componentes/base";
 import { useArquivoFotografia, useUrlObjeto } from "../componentes/ImagemProtegida";
 import { AssociacaoAmbiental } from "../componentes/AssociacaoAmbiental";
 import { VisualizadorAnalise, corDeteccao } from "../componentes/VisualizadorAnalise";
 import { formatarBytes, formatarHorarioCivil, formatarInstante, formatarInstanteNoDeslocamento, paraCampoLocal } from "../util/datas";
 import {
-  ESTADO_ANALISE, ESTADO_ARMAZENAMENTO, ESTADO_OCR, FONTE_HORARIO, MOTIVO_OCR, descreverCodigo, rotuloVersao,
+  ESTADO_ANALISE, ESTADO_ARMAZENAMENTO, ESTADO_OCR, FONTE_HORARIO, MOTIVO_OCR, descreverCodigo, NOMES_CATEGORIAS,
 } from "../util/rotulos";
 
 function MetadadosFotografia({ foto, orientacao }: { foto: Fotografia; orientacao: number | undefined }) {
@@ -39,8 +39,8 @@ function ResumoTarefa({ analise }: { analise: Analise }) {
   const tarefa = analise.tarefa;
   if (!tarefa) {
     return (
-      <Aviso tom="neutro" titulo="Sem tarefa nesta versão">
-        A fotografia não foi enfileirada para a versão {rotuloVersao(analise.versao_pipeline)}. A consulta não dispara processamento.
+      <Aviso tom="neutro" titulo="Não analisada">
+        Nenhuma tarefa de análise foi registrada para esta fotografia.
       </Aviso>
     );
   }
@@ -60,12 +60,10 @@ function ResumoTarefa({ analise }: { analise: Analise }) {
 
 export function DetalheFotografia() {
   const { fotoId = "" } = useParams();
-  const [busca, definirBusca] = useSearchParams();
-  const versao = busca.get("versao");
   const inicioAcompanhamento = useRef(Date.now());
   const [selecionada, definirSelecionada] = useState<number | null>(null);
   const foto = useFotografia(fotoId);
-  const analise = useAnalise(fotoId, versao, inicioAcompanhamento.current);
+  const analise = useAnalise(fotoId, inicioAcompanhamento.current);
   const armazenada = foto.data?.estado_armazenamento === "armazenado";
   const arquivo = useArquivoFotografia(fotoId, armazenada);
   const urlDownload = useUrlObjeto(arquivo.data?.blob);
@@ -75,8 +73,6 @@ export function DetalheFotografia() {
   if (foto.isPending) return <Carregando />;
   if (foto.isError) return <FalhaConsulta erro={foto.error} />;
   const dadosFoto = foto.data;
-  const versoes = analise.data?.versoes_disponiveis ?? [];
-  const versaoAtual = analise.data?.versao_pipeline ?? versao;
   const acompanhando = analise.data && !["concluido", "erro"].includes(analise.data.estado_analise) && analise.data.tarefa;
   const tempoEsgotado = Date.now() - inicioAcompanhamento.current > LIMITE_ACOMPANHAMENTO_MS;
   // EXIF com fuso, ou o horário declarado pelo navegador (identificado como tal no histórico).
@@ -95,15 +91,6 @@ export function DetalheFotografia() {
       <Cabecalho titulo={`Fotografia ${dadosFoto.foto_id.slice(0, 8)}`}
         acoes={(
           <>
-            {versoes.length > 0 && (
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-slate-600">Versão do pipeline</span>
-                <Selecao value={versaoAtual ?? ""} onChange={(e) => { const nova = new URLSearchParams(busca); nova.set("versao", e.target.value); definirBusca(nova, { replace: true }); definirSelecionada(null); }}>
-                  {!versoes.includes(versaoAtual ?? "") && versaoAtual && <option value={versaoAtual}>{rotuloVersao(versaoAtual)} (sem tarefa)</option>}
-                  {versoes.map((item) => <option key={item} value={item}>{rotuloVersao(item)}</option>)}
-                </Selecao>
-              </label>
-            )}
             {urlDownload && (
               <a href={urlDownload} download={`${dadosFoto.foto_id}.${dadosFoto.mime === "image/png" ? "png" : "jpg"}`}>
                 <Botao type="button" tabIndex={-1}><Download aria-hidden className="h-4 w-4" /> Original</Botao>
@@ -147,16 +134,30 @@ export function DetalheFotografia() {
                   <summary className="cursor-pointer">Detalhes do processamento</summary>
                   <div className="mt-2"><ResumoTarefa analise={analise.data} /></div>
                 </details>
+                {analise.data.reprocessamento && (
+                  <Aviso tom="info" titulo="Reprocessamento em andamento">
+                    {analise.data.reprocessamento === "processando" ? "Uma nova análise está em execução." : "Uma nova análise aguarda processamento."}{" "}
+                    O resultado concluído abaixo continua valendo até ela terminar.
+                  </Aviso>
+                )}
                 {resultado && (
+                  <>
                   <ListaDefinicao itens={[
-                    ["Modelo", <span className="font-mono text-xs">{resultado.modelo} · limiar {resultado.limiar_confianca} · {resultado.tamanho_inferencia} px</span>],
-                    ["Classes de interesse", resultado.classes_interesse.join(", ")],
                     ["OCR", <span className="flex flex-wrap items-center gap-1"><Selo rotulo={ESTADO_OCR[resultado.estado_ocr]} /> {resultado.versao_tesseract && <span className="text-xs text-slate-500">{resultado.versao_tesseract} ({resultado.idiomas_ocr})</span>}</span>],
                     ...(resultado.motivo_ocr ? [["Motivo", MOTIVO_OCR[resultado.motivo_ocr] ?? resultado.motivo_ocr] as [string, string]] : []),
                     ["Texto na imagem", resultado.texto_ocr ? <span className="whitespace-pre-wrap font-mono text-xs">{resultado.texto_ocr}</span> : "—"],
                     ["Duração", `${resultado.duracao_ms} ms`],
                     ["Concluída em", formatarInstante(resultado.concluido_em)],
                   ]} />
+                  <details className="mt-3 text-sm">
+                    <summary className="cursor-pointer">Modelo e configuração</summary>
+                    <ListaDefinicao itens={[
+                    ["Configuração", <code>{analise.data?.versao_pipeline}</code>],
+                    ["Modelo", <span className="font-mono text-xs">{resultado.modelo} · limiar mínimo {resultado.limiar_confianca} · {resultado.tamanho_inferencia} px</span>],
+                    ["Classes de interesse", resultado.classes_interesse.join(", ")],
+                    ]} />
+                  </details>
+                  </>
                 )}
               </div>
             )}
@@ -165,7 +166,7 @@ export function DetalheFotografia() {
           {resultado && (
             <Secao titulo={`Detecções (${deteccoes.length})`}>
               {deteccoes.length === 0 ? (
-                <Vazio titulo="Nenhuma detecção acima do limiar" detalhe={`Classes: ${resultado.classes_interesse.join(", ")}`} />
+                <Vazio titulo="Nenhum objeto de interesse reconhecido" detalhe={`Classes: ${resultado.classes_interesse.join(", ")}`} />
               ) : (
                 <ul className="flex flex-col gap-2">
                   {deteccoes.map((deteccao) => (
@@ -176,7 +177,8 @@ export function DetalheFotografia() {
                         <span className="flex items-center justify-between gap-2">
                           <span className="flex items-center gap-2 font-medium">
                             <span aria-hidden className="inline-block h-3 w-3 rounded-sm" style={{ background: corDeteccao(deteccao.indice) }} />
-                            #{deteccao.indice} {deteccao.classe}
+                            #{deteccao.indice} {deteccao.categoria ? NOMES_CATEGORIAS[deteccao.categoria] : deteccao.classe}
+                            {deteccao.categoria && <small> · {deteccao.classe}</small>}
                           </span>
                           <span className="tabular-nums text-xs text-slate-600" title="Escore de confiança do modelo, não acurácia garantida">escore {deteccao.confianca.toFixed(4)}</span>
                         </span>
