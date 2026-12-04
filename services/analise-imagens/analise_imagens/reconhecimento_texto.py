@@ -293,13 +293,14 @@ def normalizar_texto(bruto):
 
 class ReconhecedorTesseract:
     def __init__(self, idiomas, tempo_limite, executor=subprocess.run, limiar_confianca=60,
-                 localizador=localizar_linhas, localizador_glifos=localizar_glifos):
+                 localizador=localizar_linhas, localizador_glifos=localizar_glifos, recuperar_glifos=False):
         self.idiomas = idiomas
         self.tempo_limite = tempo_limite
         self.limiar_confianca = limiar_confianca
         self.executor = executor
         self.localizador = localizador
         self.localizador_glifos = localizador_glifos
+        self.recuperar_glifos = recuperar_glifos
         self.versao = None
         # Uma thread por processo Tesseract: tempo previsível com o limite de CPU do contêiner.
         self.ambiente = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "OMP_THREAD_LIMIT": "1", "LC_ALL": "C.UTF-8"}
@@ -379,6 +380,45 @@ class ReconhecedorTesseract:
         palavras = self.palavras(candidata.imagem, 7)
         return None if palavras is None else linha_plausivel(palavras, self.limiar_confianca)
 
+    def recuperar_caractere(self, imagem):
+        """Segunda tentativa apenas quando o OCR de cena não encontrou texto.
+
+        Margens permitem localizar glifos grandes; normalização compensa sombras.
+        Preserva os limiares e a concordância PSM 10/8. Caixas retornam ao
+        espaço original; os pixels da fotografia armazenada não são alterados.
+        """
+        import cv2
+        import numpy as np
+        from PIL import ImageOps
+
+        reduzida = imagem.copy()
+        reduzida.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+        sx, sy = imagem.width / reduzida.width, imagem.height / reduzida.height
+        mx, my = round(reduzida.width * .2), round(reduzida.height * .2)
+        margem = ImageOps.expand(reduzida, (mx, my, mx, my), fill=(235, 235, 235))
+
+        def normalizada():
+            cinza = np.asarray(reduzida.convert("RGB")).max(axis=2).astype("uint8")
+            fundo = cv2.GaussianBlur(cinza, (0, 0), max(12, min(cinza.shape) / 18))
+            return Image.fromarray(cv2.divide(cinza, np.maximum(fundo, 1), scale=235)).convert("RGB")
+
+        for tentativa in range(2):
+            variante, dx, dy = (margem, mx, my) if tentativa == 0 else (normalizada(), 0, 0)
+            for candidata in self.localizador_glifos(variante):
+                if candidata.glifos != 1:
+                    continue
+                x0, y0, x1, y1 = candidata.caixa
+                if not (0 <= x0 - dx < x1 - dx <= reduzida.width
+                        and 0 <= y0 - dy < y1 - dy <= reduzida.height):
+                    continue
+                texto = self.reconhecer_caractere(candidata.imagem)
+                if texto is None:
+                    return ResultadoOcr("erro", None)
+                if texto:
+                    caixa = tuple(round(v, 1) for v in ((x0-dx)*sx, (y0-dy)*sy, (x1-dx)*sx, (y1-dy)*sy))
+                    return ResultadoOcr("texto_encontrado", texto, ((caixa, texto),))
+        return ResultadoOcr("sem_texto", None)
+
     def reconhecer_cena(self, imagem):
         """OCR da imagem inteira + linhas candidatas + glifos grandes.
 
@@ -413,5 +453,7 @@ class ReconhecedorTesseract:
             acrescentar(candidata.caixa, texto)
         texto = normalizar_texto("\n".join(partes))
         if not texto:
+            if self.recuperar_glifos:
+                return self.recuperar_caractere(imagem)
             return ResultadoOcr("sem_texto", None)
         return ResultadoOcr("texto_encontrado", texto, tuple(trechos))

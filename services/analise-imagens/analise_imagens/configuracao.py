@@ -34,7 +34,13 @@ PERFIL_COCO_V3 = PerfilDeteccao("yolov8s.pt", "1f47a78bf100391c2a140b7ac73a1caae
 VERSAO_VASOS_V4 = "yoloworld-s-vasos-tesseract-v4"
 PERFIL_VASOS_V4 = PerfilDeteccao("yolo-vasos-v4.pt", "e64dae8dfd6060d281dffb8e08b5c768e5ca719b4e4ced1a3ea9f182a1f80951",
                                  ("flower pot", "plant pot", "planter"), 0.05)
-PERFIS_DETECCAO = {VERSAO_VASOS_V4: PERFIL_VASOS_V4}
+VERSAO_VASOS_V41 = "yoloworld-s-vasos-tesseract-v4.1"
+PERFIS_DETECCAO = {VERSAO_VASOS_V4: PERFIL_VASOS_V4, VERSAO_VASOS_V41: PERFIL_VASOS_V4}
+
+
+def ocr_glifos_ampliado(versao):
+    """Ativa o novo OCR apenas na versão que identifica o comportamento."""
+    return versao.removesuffix("-ocr-det").removesuffix("-ocr-sempre") == VERSAO_VASOS_V41
 
 
 def perfil_deteccao(versao):
