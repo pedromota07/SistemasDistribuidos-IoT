@@ -10,8 +10,8 @@ import time
 from urllib.error import HTTPError, URLError
 
 from app.sensor import CENARIOS, SensorConfig, SensorSimulado, simular_ciclo
-from ingestion.contract import validar_evento
-from ingestion.influx import EscritorInflux
+from app.contrato import validar_evento
+from app.influx import EscritorInflux
 
 LOG = logging.getLogger("sensor-simulator")
 
@@ -46,8 +46,7 @@ def configuracao():
 
 def persistir_ciclo(escritor, eventos, parar):
     """Uma escrita síncrona por ciclo; repete os mesmos IDs e timestamps em falhas transitórias."""
-    leituras = [validar_evento(f"sensores/{e['sensor_id']}/leituras",
-                              json.dumps(e, separators=(",", ":")).encode("utf8")) for e in eventos]
+    leituras = [validar_evento(json.dumps(e, separators=(",", ":")).encode("utf8")) for e in eventos]
     tentativa = 0
     while not parar.is_set():
         try:

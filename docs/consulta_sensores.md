@@ -181,8 +181,7 @@ separados:
 
 - **Simulador local (escritor)**: `services/sensor-simulator` grava as três
   grandezas em lote no InfluxDB local com token somente de escrita no bucket
-  `sensores`. O contrato e o line protocol permanecem compatíveis; o ingestor
-  MQTT fica no perfil opcional `mqtt-legado`.
+  `sensores`. O contrato e o line protocol permanecem compatíveis com as leituras históricas.
 - **Leitor externo**: `cliente_influxdb.py` apenas **consulta** o InfluxDB do
   professor, com token read-only próprio. Não escreve, não cria nem apaga nada.
 

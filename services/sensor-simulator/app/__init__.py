@@ -1,1 +1,1 @@
-"""Produtor de leituras de sensores para MQTT."""
+"""Simulação e persistência de leituras ambientais."""

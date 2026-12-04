@@ -3,7 +3,7 @@
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from ingestion.contract import Leitura, gerar_line_protocol
+from app.contrato import Leitura, gerar_line_protocol
 
 
 class EscritorInflux:

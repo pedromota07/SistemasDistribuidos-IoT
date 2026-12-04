@@ -48,9 +48,9 @@ Use o código HTTP para orientar a interface. `401` indica sessão inválida ou 
 
 Janela temporal `[inicio,fim)` em UTC, com fuso obrigatório e teto de leituras. Campos e unidades só podem ser considerados reais quando forem confirmados pela fonte remota; dados locais de laboratório são simulações.
 
-## MQTT de câmera
+## Captura de câmera
 
-O produtor `camera-producer` publica `cameras/<camera_id>/capturas` (QoS 1) com `event_id`, `camera_id`, `timestamp`, `bucket`, `object_key`, `content_type`, `sha256`, `size_bytes`, `source` e `version_id` quando disponível. Esse evento não cadastra automaticamente linhas em `app.fotografias` nem dispara a IA.
+O navegador envia JPEG/PNG pelo mesmo endpoint autenticado de fotografias, com horário declarado de captura quando disponível. O registro e a tarefa de análise seguem o contrato de upload.
 
 ## Interface web
 

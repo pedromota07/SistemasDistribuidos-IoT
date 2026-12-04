@@ -14,28 +14,9 @@ x-fotografias-protegidas: &fotografias_protegidas
   RETENCAO_FOTOGRAFIAS_DIAS: ${RETENCAO_FOTOGRAFIAS_DIAS:-}
 
 services:
-  mosquitto:
-    profiles: [mqtt-legado, camera]
-    image: eclipse-mosquitto:2
-    ports:
-      - "127.0.0.1:1883:1883"
-    volumes:
-      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-      - mosquitto_data:/mosquitto/data
-    healthcheck:
-      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-t", "infra/health", "-n"]
-      interval: 15s
-      timeout: 5s
-      start_period: 10s
-      retries: 5
-    restart: unless-stopped
-    networks:
-      - sd-net
-
   sensor-simulator:
     build:
-      context: .
-      dockerfile: services/sensor-simulator/Dockerfile
+      context: ./services/sensor-simulator
     depends_on:
       influxdb:
         condition: service_healthy
@@ -52,59 +33,6 @@ services:
       SENSOR_BASE_VALUE: ${SENSOR_BASE_VALUE:-}
       SENSOR_AMPLITUDE: ${SENSOR_AMPLITUDE:-}
       SENSOR_NOISE: ${SENSOR_NOISE:-}
-    restart: unless-stopped
-    networks:
-      - sd-net
-
-  camera-producer:
-    # Opt-in: evita capturas e objetos retidos em um "up" geral da infraestrutura.
-    profiles: [camera]
-    build:
-      context: ./services/camera-producer
-    depends_on:
-      mosquitto:
-        condition: service_healthy
-      seaweedfs:
-        condition: service_healthy
-    environment:
-      MQTT_HOST: mosquitto
-      MQTT_PORT: 1883
-      ENDPOINT_S3_FOTOGRAFIAS: http://seaweedfs:8333
-      CAMERA_BUCKET: ${BUCKET_FOTOGRAFIAS_PROTEGIDAS:-${BUCKET_FOTOGRAFIAS:-fotos-dev}}
-      BUCKET_FOTOGRAFIAS_PROTEGIDAS: ${BUCKET_FOTOGRAFIAS_PROTEGIDAS:-}
-      CAMERA_ID: ${CAMERA_ID:-camera-01}
-      CAMERA_SOURCE: ${CAMERA_SOURCE:-simulated}
-      CAMERA_INTERVAL_SECONDS: ${CAMERA_INTERVAL_SECONDS:-15}
-      CAMERA_INPUT_FILE: ${CAMERA_INPUT_FILE:-/input/foto.jpg}
-    secrets: [seaweed_escrita_fotografias, seaweed_leitura_fotografias]
-    volumes:
-      - ./camera-input:/input:ro
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp
-    restart: unless-stopped
-    networks:
-      - sd-net
-      - infra-v2-net
-
-  sensor-ingestor:
-    profiles: [mqtt-legado]
-    build:
-      context: ./services/sensor-ingestor
-    depends_on:
-      mosquitto:
-        condition: service_healthy
-      influxdb:
-        condition: service_healthy
-    environment:
-      MQTT_HOST: mosquitto
-      MQTT_PORT: 1883
-      INFLUXDB_URL: http://influxdb:8086
-      INFLUXDB_ORG: ${INFLUXDB_ORG:?Configure INFLUXDB_ORG}
-      INFLUXDB_BUCKET: sensores
-      INFLUXDB_TOKEN: ${INFLUXDB_SENSOR_WRITE_TOKEN:-}
     restart: unless-stopped
     networks:
       - sd-net
@@ -531,7 +459,6 @@ volumes:
   metadata_v2_data:
     labels:
       br.edu.sd.environment: etapa02-isolated-development
-  mosquitto_data:
   influxdb_data:
   influxdb_config:
 

@@ -6,7 +6,7 @@
 
 Usar PostgreSQL 17 para contas, fotografias, tarefas, estados e resultados; SeaweedFS 4.54 como armazenamento privado dos bytes originais. A API e o worker acessam o armazenamento por credenciais S3 separadas.
 
-A fila de análise é persistida no PostgreSQL e usa reservas/locks de linha. Não é necessário adicionar outro broker de tarefas além do Mosquitto já usado na telemetria.
+A fila de análise é persistida no PostgreSQL e usa reservas/locks de linha. Não é necessário um broker de tarefas: a telemetria escreve diretamente no InfluxDB.
 
 ## Integridade e retenção
 

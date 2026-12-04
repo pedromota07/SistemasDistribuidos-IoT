@@ -24,7 +24,7 @@ A mesma configuração reproduz a sequência de valores a partir da primeira amo
 
 **Persistência:** o ciclo só avança após HTTP 204. Em falhas temporárias, o mesmo lote é reenviado com UUID e timestamp originais e espera de até 30 s. O InfluxDB identifica o mesmo ponto por medição, tags e timestamp. O ciclo pendente é mantido em memória; encerrar o processo pode perdê-lo.
 
-O destino é fixo: `http://influxdb:8086`, bucket `sensores`. O token tem apenas permissão de escrita nesse bucket. MQTT não é necessário.
+O destino é fixo: `http://influxdb:8086`, bucket `sensores`. O token tem apenas permissão de escrita nesse bucket.
 
 ```powershell
 docker compose up -d --wait influxdb
@@ -33,4 +33,4 @@ docker compose up -d --build --no-deps sensor-simulator
 python -B scripts/test_sensor_e2e.py
 ```
 
-Ao migrar uma instalação existente, construir primeiro a imagem; parar somente o produtor anterior, o ingestor e o Mosquitto (se a câmera legada não o utilizar). Não usar `down -v`. Os volumes e o esquema de leituras permanecem inalterados.
+Ao migrar uma instalação existente, construir primeiro a imagem; parar somente os produtores anteriores, sem interromper os bancos. Não usar `down -v`. Os volumes e o esquema de leituras permanecem inalterados.

@@ -12,8 +12,7 @@ flowchart LR
     W --> YOLO[YOLOv8s] --> OCR[Tesseract por+eng]
     OCR -->|Persistência| P
     A -->|Consulta somente leitura; fonte pendente| I[(InfluxDB do professor)]
-    CAM[Produtor de câmera] -->|S3 privado| S
-    CAM -->|Evento MQTT QoS 1| M[Mosquitto]
+    CAM[Celular ou notebook] -->|Upload autenticado| A
     SP[Sensor simulado] -->|HTTP write; token restrito| IL[(InfluxDB local: sensores)]
     A -->|Leitura autenticada| IL
     P -->|Fila de associação| SY[Sincronizador de metadados]
@@ -31,11 +30,13 @@ flowchart LR
 
 **Worker:** baixa a versão original indicada pelo PostgreSQL, confere SHA-256 e processa YOLO/Tesseract. O resultado é único por `(foto_id, versao_pipeline)`. O worker não possui credencial de escrita S3 nem acesso administrativo.
 
-**Câmera:** captura JPEG/PNG sintético ou via arquivo, grava no SeaweedFS e publica o evento MQTT. O evento ainda não vira linha em `app.fotografias`; seu ciclo é separado da API administrativa.
+**Câmera:** a interface captura pelo navegador ou seleciona JPEG/PNG. O upload autenticado registra a fotografia, preserva o original e enfileira o processamento.
 
-**Sensores:** o simulador escreve em lote diretamente no bucket local `sensores`, com token restrito à escrita. MQTT e ingestor são opcionais para compatibilidade; a API utiliza uma credencial de leitura separada. Nunca gravar dados simulados no InfluxDB do professor.
+**Sensores:** o simulador escreve em lote diretamente no bucket local `sensores`, com token restrito à escrita. A API utiliza uma credencial de leitura separada. Nunca gravar dados simulados no InfluxDB do professor.
 
 **Metadados de fotografias:** o sincronizador consulta sensores, persiste a associação no PostgreSQL e replica suas referências para o bucket `fotografias_metadados`, usando tokens distintos de leitura e escrita. Os arquivos permanecem no SeaweedFS, e os resultados completos da análise permanecem no PostgreSQL.
+
+O bucket `sensores` guarda a medição `leitura_sensor`: tags de estação, tipo, unidade e origem; campos `valor` e `event_id`. O bucket `fotografias_metadados` guarda referências temporais, integridade e estado da associação, sem bytes de imagem nem resultados completos de inferência. Os valores de leitura no snapshot são referências da associação calculada, não uma segunda fonte de telemetria. A repetição de identificadores, horários e estado permite confirmar a persistência e auditar a correlação; preservar o contrato entre API e sincronizador.
 
 ## Segurança e limites
 

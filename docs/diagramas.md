@@ -20,22 +20,26 @@ sequenceDiagram
     A-->>P: JSON
 ```
 
-## Processamento de mensagens no ingestor (legado)
-
-![Diagrama de estados do processamento de uma mensagem no ingestor](../images/DE_Processamento_de_uma_mensagem_no_sensor_ingestor.png)
-
-## Ingestão de leituras de sensores por MQTT (legado)
-
-![Diagrama de sequência da ingestão de leituras por MQTT e InfluxDB](../images/DS_Ingestão_de_leituras_do_sensor_(MQTT_InfluxDB).png)
-
 ## Login e consulta de sensores
 
 ![Diagrama de sequência do login e da consulta de sensores pela API](../images/DS_Login_humano_e_consulta_de_sensores_(via_API).png)
 
-## Upload assíncrono e processamento com resiliência
+## Upload e processamento de fotografias
 
-![Upload assíncrono e processamento com resiliência](../images/MQTT_Sensor_geral_DS.png)
-
-## Ciclo de vida da tarefa de análise
-
-![Ciclo de vida da tarefa de análise](../images/MQTT_m2_Sensor_Ingestion_GERAL_DE.png)
+```mermaid
+sequenceDiagram
+    participant B as Navegador
+    participant A as API
+    participant S as SeaweedFS
+    participant P as PostgreSQL
+    participant W as Worker de imagens
+    B->>A: Upload autenticado
+    A->>S: Armazenar original e conferir integridade
+    A->>P: Confirmar foto e enfileirar análise
+    A-->>B: Identificador da fotografia
+    W->>P: Reservar tarefa
+    W->>S: Obter original verificado
+    W->>P: Persistir resultados YOLO/OCR
+    B->>A: Consultar fotografia e resultado
+    A-->>B: Metadados e análise
+```

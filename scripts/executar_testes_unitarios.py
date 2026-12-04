@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     print("Python " + sys.version.split()[0], flush=True)
     failed = False
-    for location in (".", "services/auth-api", "services/camera-producer", "services/analise-imagens"):
+    for location in (".", "services/auth-api", "services/analise-imagens"):
         print(f"SUITE: {location}", flush=True)
         result = subprocess.run(
             [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"],

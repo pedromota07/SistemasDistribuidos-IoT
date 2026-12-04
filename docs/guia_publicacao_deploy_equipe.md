@@ -4,7 +4,7 @@
 
 O GitHub compartilha arquivos de fonte e testes. `git pull` não aplica migrações, não reconstrói imagens Docker, não cria buckets nem transfere contas, fotografias, volumes ou segredos.
 
-A arquitetura validada em laboratório é FastAPI, PostgreSQL, SeaweedFS, YOLO/Tesseract, Mosquitto e câmera opt-in. As mudanças são revisadas em pull requests, preservando a `main` até o merge.
+A arquitetura validada em laboratório é FastAPI, PostgreSQL, SeaweedFS, InfluxDB, simulador direto, YOLO/Tesseract e interface web. As mudanças são revisadas em pull requests, preservando a `main` até o merge.
 
 ## Acesso compartilhado à API
 
@@ -27,7 +27,7 @@ Antes de atualizar uma implantação com dados:
 5. Defina janela de manutenção, bucket protegido, política e retenção com os integrantes.
 6. Faça migração aditiva, crie/verifique o bucket, configure credenciais limitadas e recrie somente os contêineres necessários.
 7. Valide login, envio de uma fotografia sintética, VersionId, arquivo original, SHA-256 e resultado da IA.
-8. Ative a câmera pelo perfil `camera` somente quando o destino estiver pronto; verifique evento MQTT e integridade.
+8. Valide a captura pelo navegador e a consulta dos sensores. No host do InfluxDB, configure o token restrito e execute o simulador direto.
 
 Nenhuma etapa acima deve rodar automaticamente por `git pull`. O código não copia retroativamente objetos de armazenamentos anteriores; confira o [guia do armazenamento](operacao_armazenamento.md).
 

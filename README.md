@@ -7,7 +7,7 @@ Backend de monitoramento agrícola que recebe fotografias originais, processa im
 - Login com JWT, consulta da conta e gestão de usuários. O perfil `cliente` consulta dados e o `administrador` também cadastra contas e envia fotos.
 - Envio e recuperação de JPEG e PNG de até 8 MiB, com verificação SHA-256. Quando o bucket protegido está configurado, a API recupera a versão original registrada.
 - Análise assíncrona de imagens com YOLOv8s e Tesseract. Na configuração da disciplina, o OCR só é executado após detectar `cup`, `vase` ou `potted plant`.
-- Consulta de sensores por intervalo de tempo e produtor de câmera opcional, com publicação de eventos MQTT após o envio da captura.
+- Consulta de sensores por intervalo de tempo, captura pelo celular ou notebook e histórico integrado de fotografias e leituras ambientais.
 
 ## Arquitetura
 
@@ -37,7 +37,7 @@ docker compose up -d --build --no-deps sensor-simulator
 python -B scripts/test_sensor_e2e.py
 ```
 
-O MQTT e o ingestor ficam no perfil opcional `mqtt-legado`, fora da telemetria padrão. [Simulador](services/sensor-simulator/README.md).
+O simulador grava diretamente no InfluxDB. [Simulador](services/sensor-simulator/README.md).
 
 ## API e documentação
 
@@ -59,5 +59,5 @@ Os guias de autenticação, fotografias e análise referenciam os testes de inte
 ## Limites atuais
 
 - O acesso ao InfluxDB do professor ainda está pendente. O laboratório usa dados simulados.
-- A câmera grava no SeaweedFS e publica no MQTT. Suas capturas só entram na fila de análise quando enviadas pelo fluxo de upload da API.
+- A câmera do navegador envia a fotografia pela API autenticada; a API registra o original e enfileira a análise.
 - A interface web mantém o token só em memória (15 min, sem renovação): recarregar a página exige novo login. O bucket protegido depende de implantação e retenção aprovadas no ambiente compartilhado.

@@ -9,11 +9,10 @@ from urllib.error import HTTPError, URLError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services/sensor-simulator"))
-sys.path.insert(0, str(ROOT / "services/sensor-ingestor"))
 from app.main import persistir_ciclo, configuracao
 from app.sensor import simular_ciclo
-from ingestion.influx import EscritorInflux
-from ingestion.contract import gerar_line_protocol
+from app.influx import EscritorInflux
+from app.contrato import gerar_line_protocol
 
 
 class TestDireto(unittest.TestCase):
@@ -54,7 +53,7 @@ class TestDireto(unittest.TestCase):
         resposta = Mock()
         resposta.__enter__ = Mock(return_value=Mock(status=204))
         resposta.__exit__ = Mock(return_value=False)
-        with patch("ingestion.influx.urlopen", return_value=resposta) as chamada:
+        with patch("app.influx.urlopen", return_value=resposta) as chamada:
             self.assertTrue(persistir_ciclo(escritor, self.eventos(), threading.Event()))
         chamada.assert_called_once()
         req = chamada.call_args.args[0]

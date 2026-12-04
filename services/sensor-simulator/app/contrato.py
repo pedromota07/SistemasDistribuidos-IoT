@@ -1,4 +1,4 @@
-"""Validação do contrato MQTT e conversão para InfluxDB Line Protocol."""
+"""Validação de leituras e conversão para InfluxDB Line Protocol."""
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -7,7 +7,6 @@ import math
 import re
 import uuid
 
-TOPICO = re.compile(r"^sensores/([A-Za-z0-9_-]{1,64})/leituras$")
 HORARIO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
 IDENTIFICADOR = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TEXTO_CURTO = re.compile(r"^[A-Za-z0-9_.%/-]{1,32}$")
@@ -34,10 +33,7 @@ def _sem_chaves_duplicadas(pares):
     return obj
 
 
-def validar_evento(topico: str, payload: bytes) -> Leitura:
-    match = TOPICO.fullmatch(topico)
-    if match is None:
-        raise ValueError("Topico MQTT invalido.")
+def validar_evento(payload: bytes) -> Leitura:
     if not payload or len(payload) > 2048:
         raise ValueError("Mensagem vazia ou maior que 2 KiB.")
     try:
@@ -49,8 +45,8 @@ def validar_evento(topico: str, payload: bytes) -> Leitura:
     if "origem" in dados and dados["origem"] != "simulada":
         raise ValueError("Origem da leitura invalida.")
     ident = dados["sensor_id"]
-    if not isinstance(ident, str) or not IDENTIFICADOR.fullmatch(ident) or ident != match.group(1):
-        raise ValueError("Identificador do sensor nao corresponde ao topico.")
+    if not isinstance(ident, str) or not IDENTIFICADOR.fullmatch(ident):
+        raise ValueError("Identificador do sensor invalido.")
     event_id = dados["event_id"]
     if not isinstance(event_id, str):
         raise ValueError("event_id deve ser UUID.")
