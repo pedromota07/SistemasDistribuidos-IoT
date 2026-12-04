@@ -53,4 +53,4 @@ A manutenção valida a chave exata, metadados, bytes, SHA-256 e retenção. A b
 
 ## Câmera
 
-A câmera está em perfil opt-in `camera`. Ela envia S3, verifica os bytes e publica `cameras/<camera_id>/capturas` no MQTT QoS 1. A mensagem inclui `version_id` quando o bucket é versionado. O evento da câmera não gera automaticamente registro de usuário ou tarefa YOLO/OCR.
+A captura pelo navegador usa a API autenticada de upload. A API verifica os bytes, preserva o original no SeaweedFS, registra VersionId quando aplicável e enfileira a tarefa YOLO/OCR.

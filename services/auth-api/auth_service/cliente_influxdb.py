@@ -29,7 +29,7 @@ def inteiro_configurado(nome, padrao, minimo, maximo):
         raise FalhaConsulta("configuracao_invalida", 503) from None
 
 
-# Esquema do ingestor local de laboratório (services/sensor-ingestor): measurement único,
+# Esquema do simulador local (services/sensor-simulator): measurement único,
 # campo "valor" e tag "tipo" em português. Mapeado para os mesmos campos da fonte remota.
 TIPOS_LEITURA_SENSOR = {"temperatura": "temperature", "umidade": "humidity", "pressao": "pressure", "rssi": "rssi"}
 UNIDADES_LEITURA_SENSOR = {"temperatura": "C", "umidade": "%", "pressao": "Pa"}

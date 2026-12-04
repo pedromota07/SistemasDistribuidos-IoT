@@ -1,6 +1,6 @@
 // Etapa 3: apresentação da associação ambiental persistida e dos estados de sincronização.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssociacaoAmbiental as Dados } from "../src/api/tipos";
@@ -58,18 +58,13 @@ afterEach(() => vi.unstubAllGlobals());
 describe("associação ambiental na fotografia", () => {
   it("mostra leituras associadas com valor, unidade da leitura, sensor, instante e diferença", async () => {
     const chamadas = montar(dados());
-    const tabela = await screen.findByRole("table");
-    const linhas = within(tabela).getAllByRole("row");
-    expect(linhas[1]).toHaveTextContent("Temperatura");
-    expect(linhas[1]).toHaveTextContent("23,47 C");             // unidade exatamente como na tag
-    expect(linhas[1]).toHaveTextContent("sensor-01");
-    expect(linhas[1]).toHaveTextContent("depois da captura");
-    expect(linhas[2]).toHaveTextContent("59,64 (unidade não informada)");
-    expect(linhas[3]).toHaveTextContent("Sem leitura na tolerância");
-    expect(linhas[3]).not.toHaveTextContent("Pa");
-    expect(screen.getByText("Sincronizado")).toBeInTheDocument();
+    expect(await screen.findByText("23,47 C")).toBeInTheDocument();
+    expect(screen.getByText("59,64 (unidade não informada)")).toBeInTheDocument();
+    expect(screen.getByText("Sem leitura")).toBeInTheDocument();
+    expect(screen.getByText("Detalhes técnicos")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByText(/Temperatura: Correspondência encontrada · sensor-01/)).toBeInTheDocument();
     expect(screen.getByText("Confirmada no InfluxDB")).toBeInTheDocument();
-    expect(screen.getByText("Declarado pelo navegador")).toBeInTheDocument();
     expect(chamadas[0].pathname).toBe(`/api/fotografias/${FOTO}/associacao-ambiental`);
     expect(chamadas[0].searchParams.get("verificar_influx")).toBe("true");
   });
@@ -83,8 +78,8 @@ describe("associação ambiental na fotografia", () => {
         umidade: { estado: "horario_nao_utilizavel", campo: "humidity" },
         pressao: { estado: "horario_nao_utilizavel", campo: "pressure" } } },
     }));
-    expect(await screen.findByText("Sem horário de captura.")).toBeInTheDocument();
-    expect(screen.getAllByText("Horário não utilizável")).toHaveLength(3);
+    expect(await screen.findByText(/Não é possível associar as leituras ambientais/)).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByText(/sensor-01/)).not.toBeInTheDocument();
   });
 
@@ -92,8 +87,7 @@ describe("associação ambiental na fotografia", () => {
     const base = dados();
     montar(dados({ associacao: null, persistencia_influx: { verificacao: "sem_snapshot", codigo: null },
       sincronizacao: { ...base.sincronizacao, estado: "pendente", calculado_em: null, sincronizado_em: null } }));
-    expect(await screen.findByText("Aguardando leituras")).toBeInTheDocument();
-    expect(screen.getByText(/Associação calculada após/)).toBeInTheDocument();
+    expect((await screen.findAllByText("Aguardando leituras")).length).toBeGreaterThan(0);
     expect(rotuloSincronizacao("pendente", "destino_indisponivel").texto).toBe("InfluxDB de metadados indisponível");
     expect(rotuloSincronizacao("pendente", "destino_nao_configurado").texto).toBe("Destino InfluxDB não configurado");
     expect(rotuloSincronizacao("pendente", "sensores_origem_indisponivel").texto).toBe("Sensores indisponíveis");
@@ -105,10 +99,10 @@ describe("associação ambiental na fotografia", () => {
     const base = dados();
     montar(dados({ persistencia_influx: { verificacao: "indisponivel", codigo: "destino_indisponivel" },
       sincronizacao: { ...base.sincronizacao, estado: "pendente", erro_codigo: "destino_indisponivel", sincronizado_em: null } }));
-    expect(await screen.findByText("InfluxDB de metadados indisponível")).toBeInTheDocument();
+    expect((await screen.findAllByText("InfluxDB de metadados indisponível")).length).toBeGreaterThan(0);
     expect(screen.getByText("InfluxDB indisponível")).toBeInTheDocument();
     expect(screen.getByText("Próxima tentativa")).toBeInTheDocument();
-    expect(screen.getByRole("table")).toHaveTextContent("23,47 C");
+    expect(screen.getByText("23,47 C")).toBeInTheDocument();
   });
 
   it("não consulta enquanto a foto não está armazenada", () => {

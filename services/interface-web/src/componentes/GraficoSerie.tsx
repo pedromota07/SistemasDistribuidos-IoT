@@ -155,8 +155,16 @@ function GraficoSerie({ titulo, unidade, pontos, intervalo, janelaSegundos, marc
   return <div ref={elemento} role="img" aria-label={`Gráfico de ${titulo}`} className="h-56 w-full" />;
 }
 
-export function CartaoSerie({ campo, titulo, unidade, pontos, intervalo, janelaSegundos, marcas,
+export function serieParaExibicao(campo: string, unidade: string | null, pontos: PontoSerie[]) {
+  if (campo === "pressure" && unidade === "Pa") {
+    return { unidade: "hPa", pontos: pontos.map(ponto => ({ ...ponto, valor: ponto.valor / 100 })) };
+  }
+  return { unidade, pontos };
+}
+
+export function CartaoSerie({ campo, titulo, unidade: unidadeOrigem, pontos: pontosOrigem, intervalo, janelaSegundos, marcas,
   mensagemVazia, chaveVisao }: Propriedades & { mensagemVazia: string; chaveVisao?: string }) {
+  const { unidade, pontos } = serieParaExibicao(campo, unidadeOrigem, pontosOrigem);
   const tema = TEMAS[campo as keyof typeof TEMAS] ?? TEMA_PADRAO;
   const Icone = tema.icone;
   const ultima = pontos[pontos.length - 1];

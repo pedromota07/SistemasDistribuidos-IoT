@@ -120,18 +120,13 @@ class TestConfiguracaoInfra(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_env(text)
 
-    def test_camera_seaweedfs_opt_in(self):
+    def test_arquitetura_sem_servicos_legados(self):
         compose = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertIn("\n  seaweedfs:", compose)
-        self.assertIn("\n  camera-producer:", compose)
-        self.assertIn("seaweed_escrita_fotografias", compose)
-        camera = compose.split("\n  camera-producer:\n", 1)[1].split("\n\n", 1)[0]
-        self.assertIn("profiles: [camera]", camera)
-        self.assertIn("seaweedfs:", camera)
-        self.assertIn("seaweed_escrita_fotografias", camera)
-        self.assertIn("seaweed_leitura_fotografias", camera)
-        self.assertNotIn("metadata_admin_password", camera)
-        self.assertIn("infra-v2-net", camera)
+        for nome in ("mosquitto", "sensor-ingestor", "camera-producer"):
+            self.assertNotIn(f"\n  {nome}:\n", compose)
+        self.assertIn("INFLUXDB_SENSOR_WRITE_TOKEN:", compose)
+        self.assertIn("sincronizador-metadados:", compose)
+        self.assertIn("seaweedfs:", compose)
 
     def test_api_e_worker_usam_a_mesma_versao_de_pipeline(self):
         # A API enfileira/consulta e o worker processa: versões diferentes = resultados invisíveis.

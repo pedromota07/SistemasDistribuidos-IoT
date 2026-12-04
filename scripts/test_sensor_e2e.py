@@ -1,79 +1,73 @@
-"""Verifica publicacoes do sensor no Mosquitto em execucao via Docker Compose."""
-
+"""Consulta somente leitura do fluxo direto; não publica, apaga nem reinicia serviços."""
 import argparse
-import json
-import re
-import subprocess
-import uuid
 from datetime import datetime, timezone
+import json
+import math
 from pathlib import Path
+import re
+import time
+from uuid import UUID
+from urllib.parse import urlencode
 
+from configurar_escrita_sensores import api
+from configurar_influx_remoto import consultar
+from inicializar_ambiente_local import parse_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def docker(*args, timeout=40):
-    result = subprocess.run(["docker", "compose", *args], cwd=ROOT,
-                            capture_output=True, text=True, timeout=timeout)
-    if result.returncode != 0:
-        raise RuntimeError(f"Docker Compose falhou: {result.stderr[-600:]}")
-    return result.stdout
-
-
-def ler_publicacoes(total, sensor_id, segundos=35):
-    topico = f"sensores/{sensor_id}/leituras"
-    comando = ["docker", "compose", "exec", "-T", "mosquitto", "mosquitto_sub",
-               "-h", "localhost", "-t", topico, "-q", "1", "-C", str(total),
-               "-W", str(segundos)]
-    processo = subprocess.Popen(comando, cwd=ROOT, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
-    try:
-        saida, erros = processo.communicate(timeout=segundos + 10)
-    except subprocess.TimeoutExpired:
-        processo.kill()
-        processo.communicate()
-        raise RuntimeError("Tempo esgotado aguardando leituras MQTT.")
-    if processo.returncode != 0:
-        raise RuntimeError(f"Nao recebeu {total} leituras: {erros[-500:]}")
-    eventos = [json.loads(linha) for linha in saida.splitlines() if linha.strip()]
-    if len(eventos) != total:
-        raise AssertionError(f"Esperados {total} eventos, recebidos {len(eventos)}.")
-    return eventos
-
-
-def validar_eventos(eventos, sensor_id):
-    ids = set()
-    horarios = []
-    for evento in eventos:
-        for chave in ("event_id", "sensor_id", "timestamp", "tipo", "valor", "unidade"):
-            assert chave in evento, f"Campo ausente: {chave}"
-        assert evento["sensor_id"] == sensor_id
-        assert evento["tipo"] and evento["unidade"]
-        assert isinstance(evento["valor"], (int, float)) and not isinstance(evento["valor"], bool)
-        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", evento["timestamp"])
-        instante = datetime.fromisoformat(evento["timestamp"].replace("Z", "+00:00"))
-        assert instante.tzinfo == timezone.utc
-        ids.add(uuid.UUID(evento["event_id"]))
-        horarios.append(instante)
-    assert len(ids) == len(eventos), "Eventos duplicados no teste sequencial."
-    assert all(0 < (b-a).total_seconds() < 15 for a,b in zip(horarios,horarios[1:])), "Timestamps fora de ordem ou intervalo inesperado."
-    print(f"OK {len(eventos)} leituras JSON validas, com IDs exclusivos e horario UTC.")
-
-
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sensor-id", default="sensor-01")
-    parser.add_argument("--reconnect", action="store_true", help="Reinicia o broker e verifica novas leituras.")
+    parser.add_argument("--espera", type=int, default=25)
     args = parser.parse_args()
-    docker("config", "--quiet")
-    eventos = ler_publicacoes(3, args.sensor_id)
-    validar_eventos(eventos, args.sensor_id)
-    if args.reconnect:
-        docker("restart", "mosquitto", timeout=60)
-        eventos = ler_publicacoes(2, args.sensor_id, segundos=45)
-        validar_eventos(eventos, args.sensor_id)
-        print("OK o simulador voltou a publicar apos reiniciar o broker.")
-    print("Etapa 1: testes de integracao aprovados.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.sensor_id) or not 1 <= args.espera <= 300:
+        raise SystemExit("Parâmetros inválidos.")
+    env = parse_env((ROOT / ".env").read_text(encoding="utf8"))
+    org, admin = env["INFLUXDB_ORG"], env["INFLUXDB_ADMIN_TOKEN"]
+    buckets = api("/api/v2/buckets?" + urlencode({"org": org, "name": "sensores"}), admin)["buckets"]
+    assert len(buckets) == 1
+    bucket = buckets[0]
+    auths = api("/api/v2/authorizations?" + urlencode({"orgID": bucket["orgID"]}), admin)["authorizations"]
+    tokens = []
+    for auth in auths:
+        ps = auth.get("permissions", [])
+        if (auth.get("status") == "active" and len(ps) == 1 and ps[0].get("action") == "read"
+                and ps[0].get("resource", {}).get("type") == "buckets"
+                and ps[0]["resource"].get("id") == bucket["id"] and auth.get("token")):
+            tokens.append(auth["token"])
+    if not tokens:
+        raise SystemExit("Não existe token somente leitura confirmado para sensores.")
+    inicio = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    query = ('from(bucket:"sensores") |> range(start: time(v: ' + json.dumps(inicio) + '))'
+             ' |> filter(fn:(r)=> r._measurement=="leitura_sensor" and r.origem=="simulada"'
+             ' and r.sensor_id==' + json.dumps(args.sensor_id) + ' and (r._field=="valor" or r._field=="event_id"))'
+             ' |> pivot(rowKey:["_time"],columnKey:["_field"],valueColumn:"_value")'
+             ' |> group(columns:[]) |> sort(columns:["_time"])')
+    unidades = {"temperatura": "C", "umidade": "%", "pressao": "Pa"}
+    limite = time.monotonic() + args.espera
+    while time.monotonic() < limite:
+        linhas = consultar("http://127.0.0.1:8086", org, tokens[0], query)
+        ciclos = {}
+        for linha in linhas:
+            if linha.get("tipo") not in unidades or not linha.get("valor") or not linha.get("event_id"):
+                continue
+            ciclos.setdefault(linha["_time"], []).append(linha)
+        completos = [ls for ls in ciclos.values() if len(ls) == 3 and {x["tipo"] for x in ls} == set(unidades)]
+        if len(completos) >= 2:
+            ids = set()
+            for ls in completos:
+                for linha in ls:
+                    assert linha["unidade"] == unidades[linha["tipo"]]
+                    assert math.isfinite(float(linha["valor"]))
+                    ident = str(UUID(linha["event_id"]))
+                    assert ident not in ids
+                    ids.add(ident)
+            print(f"OK {len(completos)} ciclos completos, {len(ids)} UUIDs distintos, unidades e horário preservados.")
+            print("Consulta com token somente leitura; nenhum dado alterado.")
+            return
+        time.sleep(1)
+    raise SystemExit("Não foram observados dois ciclos completos; verifique o simulador e o intervalo.")
 
 
 if __name__ == "__main__":

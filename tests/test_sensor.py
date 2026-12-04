@@ -11,8 +11,7 @@ import json
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sensor-simulator"))
 from app.sensor import CENARIOS, SensorConfig, SensorSimulado, construir_evento, simular_ciclo
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sensor-ingestor"))
-from ingestion.contract import validar_evento
+from app.contrato import validar_evento
 
 
 class RuidoNulo:
@@ -26,7 +25,7 @@ class TestSensor(unittest.TestCase):
                        SensorConfig("s" * 64, "t" * 32, "u" * 32),
                        SensorConfig("sensor_02", "umidade-relativa", "%")):
             event = construir_evento(config, 23.4)
-            reading = validar_evento(f"sensores/{config.sensor_id}/leituras", json.dumps(event).encode())
+            reading = validar_evento(json.dumps(event).encode())
             self.assertEqual(reading.sensor_id, config.sensor_id)
 
     def test_rejeita_id_incompativel_na_origem(self):
@@ -79,7 +78,7 @@ class TestSensor(unittest.TestCase):
             for tipo, unidade, valor, limites, evento in zip(
                 tipos, unidades, valores, ((15, 35), (0, 100), (98000, 105000)), eventos
             ):
-                leitura = validar_evento("sensores/sensor-01/leituras", json.dumps(evento).encode())
+                leitura = validar_evento(json.dumps(evento).encode())
                 self.assertEqual((leitura.tipo, leitura.unidade, leitura.origem), (tipo, unidade, "simulada"))
                 self.assertTrue(limites[0] < valor < limites[1])
                 uuids.add(uuid.UUID(leitura.event_id))

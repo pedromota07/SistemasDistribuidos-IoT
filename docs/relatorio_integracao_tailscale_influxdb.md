@@ -1,5 +1,7 @@
 # Integração da FastAPI com o InfluxDB remoto via Tailscale
 
+> Registro histórico de uma etapa anterior. Para a configuração vigente, consulte [Arquitetura](arquitetura_alvo.md).
+
 Relatório de 24/11/2026, feito no computador A (branch local `interface`). Nenhuma credencial
 aparece neste documento. O endereço do colaborador B é citado como `https://<host-b>.<tailnet>.ts.net`.
 

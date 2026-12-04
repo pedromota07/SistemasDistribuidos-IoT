@@ -143,7 +143,10 @@ export function DetalheFotografia() {
                     <Botao type="button" variante="fantasma" onClick={() => analise.refetch()}>Consultar novamente</Botao>
                   </Aviso>
                 )}
-                <ResumoTarefa analise={analise.data} />
+                <details className="text-xs text-slate-600">
+                  <summary className="cursor-pointer">Detalhes do processamento</summary>
+                  <div className="mt-2"><ResumoTarefa analise={analise.data} /></div>
+                </details>
                 {resultado && (
                   <ListaDefinicao itens={[
                     ["Modelo", <span className="font-mono text-xs">{resultado.modelo} · limiar {resultado.limiar_confianca} · {resultado.tamanho_inferencia} px</span>],
@@ -196,12 +199,18 @@ export function DetalheFotografia() {
           <AssociacaoAmbiental fotoId={dadosFoto.foto_id} armazenada={armazenada} />
 
           <Secao titulo="Metadados">
-            <MetadadosFotografia foto={dadosFoto} orientacao={arquivo.data?.orientacao} />
+            <ListaDefinicao itens={[
+              ["Captura", capturaReferencia ? formatarInstante(capturaReferencia) : "Horário não informado"],
+              ["Envio", formatarInstante(dadosFoto.enviada_em)],
+              ["Dimensões", `${dadosFoto.largura} × ${dadosFoto.altura} px`],
+            ]} />
+            <details className="mt-3 text-xs text-slate-600">
+              <summary className="cursor-pointer">Detalhes técnicos</summary>
+              <div className="mt-2"><MetadadosFotografia foto={dadosFoto} orientacao={arquivo.data?.orientacao} /></div>
+            </details>
             {linkHistorico ? (
               <Link to={linkHistorico} className="mt-3 inline-block text-sm text-destaque underline">Sensores em ±3 h da captura</Link>
-            ) : (
-              <p className="mt-3 text-xs text-slate-500">Sem horário de captura com fuso: a foto não é correlacionada com sensores.</p>
-            )}
+            ) : null}
           </Secao>
         </div>
       </div>

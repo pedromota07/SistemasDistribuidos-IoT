@@ -1,5 +1,7 @@
 # Plano da interface web — Etapa 0: auditoria de contratos
 
+> Registro histórico de uma etapa anterior. Para a configuração vigente, consulte [Arquitetura](arquitetura_alvo.md).
+
 Auditoria feita em 24/11/2026, somente leitura, sobre a `main` local. Nenhum código de frontend
 foi criado e nenhum serviço, banco, volume ou objeto foi alterado.
 

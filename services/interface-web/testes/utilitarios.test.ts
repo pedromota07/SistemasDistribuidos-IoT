@@ -1,10 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { ErroApi, definirToken, interpretarErro, registrarExpiracao, requisitar } from "../src/api/cliente";
 import { validarArquivo } from "../src/componentes/EnvioFotografias";
-import { intervaloComDados } from "../src/componentes/GraficoSerie";
+import { intervaloComDados, serieParaExibicao } from "../src/componentes/GraficoSerie";
 import { gerarCsv, seriesPorCampo } from "../src/paginas/Sensores";
 import { formatarHorarioCivil, localParaRfc3339 } from "../src/util/datas";
 import { dimensoesOrientadas, lerOrientacaoExif, orientarCaixa } from "../src/util/orientacao";
+
+describe("unidades dos gráficos", () => {
+  it("converte Pa para hPa sem alterar os pontos de origem nem converter outras unidades", () => {
+    const pontos = [{ instante: "2026-12-04T04:54:09Z", valor: 101325 }];
+    expect(serieParaExibicao("pressure", "Pa", pontos)).toEqual({
+      unidade: "hPa", pontos: [{ ...pontos[0], valor: 1013.25 }],
+    });
+    expect(pontos[0].valor).toBe(101325);
+    expect(serieParaExibicao("pressure", "hPa", pontos).pontos).toBe(pontos);
+    expect(serieParaExibicao("pressure", null, pontos).pontos).toBe(pontos);
+    expect(serieParaExibicao("temperature", "C", pontos).pontos).toBe(pontos);
+  });
+});
 
 describe("enquadramento dos gráficos", () => {
   const inicio = Date.parse("2026-12-01T00:00:00Z");

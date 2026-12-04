@@ -3,8 +3,10 @@ import { useMemo, useState } from "react";
 import { ErroApi } from "../api/cliente";
 import { useLeiturasSensores } from "../api/consultas";
 import type { LeituraSensor, RespostaSensores } from "../api/tipos";
-import { Aviso, Botao, Cabecalho, Carregando, FalhaConsulta, Secao, Selecao, Selo, Vazio } from "../componentes/base";
+import { Aviso, Botao, Cabecalho, Carregando, FalhaConsulta, Secao, Selecao, Vazio } from "../componentes/base";
 import { CartaoSerie, intervaloComDados, type PontoSerie } from "../componentes/GraficoSerie";
+import { camposParaExibicao } from "../util/monitoramento";
+import { AlertaTemperatura } from "../componentes/MonitoramentoAmbiental";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
 import { formatarInstante, formatarRelativo, localParaRfc3339, periodoRecente } from "../util/datas";
 import { CAMPO_SENSOR, ORIGEM_SENSORES, descreverCodigo } from "../util/rotulos";
@@ -15,10 +17,11 @@ const JANELA_INICIAL_HORAS = 0.25;
 export function seriesPorCampo(resposta: RespostaSensores) {
   const series: Record<string, PontoSerie[]> = Object.fromEntries(resposta.campos_consultados.map((campo) => [campo, []]));
   for (const leitura of resposta.leituras) {
-    if (leitura.valor !== null && leitura.valor !== undefined && series[leitura.campo]) {
+    if (leitura.valor !== null && leitura.valor !== undefined && Number.isFinite(leitura.valor) && series[leitura.campo]) {
       series[leitura.campo].push({ instante: leitura.instante, valor: Number(leitura.valor) });
     }
   }
+  for (const pontos of Object.values(series)) pontos.sort((a, b) => Date.parse(a.instante) - Date.parse(b.instante));
   return series;
 }
 
@@ -52,7 +55,7 @@ export function Sensores() {
   const [inicial] = useState(() => periodoRecente(JANELA_INICIAL_HORAS));
   const [periodo, definirPeriodo] = useState<Periodo>({ inicio: localParaRfc3339(inicial.inicio)!, fim: localParaRfc3339(inicial.fim)! });
   const [horasRecentes, definirHorasRecentes] = useState<number | null>(JANELA_INICIAL_HORAS);
-  const [atualizar, definirAtualizar] = useState<number | false>(false);
+  const [atualizar, definirAtualizar] = useState<number | false>(5000);
   const [resolucao, definirResolucao] = useState<"auto" | "bruta" | "agregada">("auto");
   const [campoTabela, definirCampoTabela] = useState("");
   const [pagina, definirPagina] = useState(0);
@@ -119,7 +122,7 @@ export function Sensores() {
               <span className="rounded-full bg-slate-200/80 px-2.5 py-1 text-xs font-medium">
                 {dados.agregacao ? `Médias por janela de ${dados.agregacao.janela_segundos} s` : "Leituras brutas"}
               </span>
-              {!dados.unidades_confirmadas && <Selo rotulo={{ texto: "Unidades não confirmadas pela origem", tom: "atencao" }} />}
+
               <span className="text-xs text-slate-600">Consultado {formatarRelativo(new Date(consulta.dataUpdatedAt).toISOString())}</span>
             </div>
             {intervalo.foco && <div className="flex flex-wrap items-center gap-2">
@@ -130,11 +133,13 @@ export function Sensores() {
               </Botao>
             </div>}
           </div>
+          {!consulta.isError && <div className="mb-3"><AlertaTemperatura dados={dados} historico={horasRecentes === null} /></div>}
+          {dados.agregacao && <p className="mb-3 text-xs text-slate-600">As médias não disparam alerta de temperatura. Consulte leituras brutas ou a visão geral.</p>}
           {dados.quantidade === 0 ? (
             <Secao><Vazio titulo="Sem dados no período" detalhe="A origem respondeu sem medições para o intervalo consultado." /></Secao>
           ) : (
             <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
-              {dados.campos_consultados.map((campo) => (
+              {camposParaExibicao(dados).map((campo) => (
                 <CartaoSerie key={campo} campo={campo} titulo={CAMPO_SENSOR[campo] ?? campo} unidade={dados.unidades[campo] ?? null}
                   pontos={series[campo]} intervalo={(!periodoInteiro && intervalo.foco) || intervalo.total}
                   janelaSegundos={dados.agregacao?.janela_segundos}
@@ -148,7 +153,7 @@ export function Sensores() {
               <>
                 <Selecao aria-label="Filtrar campo" value={campoTabela} onChange={(e) => { definirCampoTabela(e.target.value); definirPagina(0); }}>
                   <option value="">Todos os campos</option>
-                  {dados.campos_consultados.map((campo) => <option key={campo} value={campo}>{CAMPO_SENSOR[campo] ?? campo}</option>)}
+                  {camposParaExibicao(dados).map((campo) => <option key={campo} value={campo}>{CAMPO_SENSOR[campo] ?? campo}</option>)}
                 </Selecao>
                 <Botao type="button" onClick={() => baixarCsv(dados)}><Download aria-hidden className="h-4 w-4" /> CSV</Botao>
               </>
@@ -184,6 +189,7 @@ export function Sensores() {
           )}
           <details className="mt-3 text-xs text-slate-600">
             <summary className="w-fit cursor-pointer font-medium">Detalhes da consulta</summary>
+            {!dados.unidades_confirmadas && <p>Unidades não confirmadas; alerta indisponível.</p>}
             <p className="mt-1 break-words">Período UTC {dados.inicio} → {dados.fim}</p>
             <p>{dados.quantidade} pontos · limite {dados.limite} · req {dados.identificador_requisicao.slice(0, 8)}</p>
           </details>

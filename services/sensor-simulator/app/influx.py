@@ -3,7 +3,7 @@
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from ingestion.contract import Leitura, gerar_line_protocol
+from app.contrato import Leitura, gerar_line_protocol
 
 
 class EscritorInflux:
@@ -17,7 +17,13 @@ class EscritorInflux:
         self.timeout = timeout
 
     def gravar(self, leitura: Leitura) -> None:
-        req = Request(self.url, data=gerar_line_protocol(leitura).encode("utf-8"),
+        self.gravar_lote([leitura])
+
+    def gravar_lote(self, leituras) -> None:
+        corpo = "\n".join(gerar_line_protocol(leitura) for leitura in leituras)
+        if not corpo:
+            raise ValueError("Lote de leituras vazio.")
+        req = Request(self.url, data=corpo.encode("utf-8"),
                       headers={"Authorization": "Token " + self.token,
                                "Content-Type": "text/plain; charset=utf-8"},
                       method="POST")

@@ -1,7 +1,7 @@
-"""Diagnostico SOMENTE LEITURA de Mosquitto, InfluxDB local e SeaweedFS.
+"""Diagnostico SOMENTE LEITURA de InfluxDB local e SeaweedFS.
 
 Nao cria buckets, escreve dados, reinicia servicos ou mexe em volumes.
-Para testar a camera, use test_camera_e2e.py em projeto Compose descartavel.
+
 """
 import argparse
 import json
@@ -34,7 +34,7 @@ def main():
         json.loads(linha) for linha in resposta.splitlines() if linha.strip()
     ]
     servicos = {item["Service"]: item for item in itens}
-    for nome in ("mosquitto", "influxdb", "seaweedfs"):
+    for nome in ("influxdb", "seaweedfs"):
         if nome not in servicos:
             print(f"{nome}: nao iniciado (nenhuma alteracao realizada)")
             continue

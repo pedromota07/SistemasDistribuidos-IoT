@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { MonitoramentoAmbiental } from "../componentes/MonitoramentoAmbiental";
 import { useResumoPainel } from "../api/consultas";
 import { Cabecalho, Carregando, FalhaConsulta, Metrica, Secao, Selo, Vazio } from "../componentes/base";
 import { formatarInstante, formatarRelativo } from "../util/datas";
@@ -17,6 +18,7 @@ export function VisaoGeral() {
     <>
       <Cabecalho titulo="Visão geral"
         descricao={<>Atualizado {formatarRelativo(dados.gerado_em)} · versão do pipeline <span className="font-mono">{rotuloVersao(dados.versao_pipeline)}</span></>} />
+      <MonitoramentoAmbiental habilitado={dados.sensores.origem_configurada} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metrica rotulo="Fotografias" valor={fotos.total}
           detalhe={fotos.ultima_enviada_em ? `Último envio ${formatarRelativo(fotos.ultima_enviada_em)}` : "Nenhum envio registrado"} />
@@ -47,7 +49,7 @@ export function VisaoGeral() {
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-xs text-slate-500">Somente fotos com EXIF com fuso entram na correlação com sensores.</p>
+          <p className="mt-2 text-xs text-slate-500">Horários EXIF com fuso e horários declarados pelo navegador, quando permitidos pela política, podem entrar na correlação.</p>
         </Secao>
         <Secao titulo="Sensores">
           {dados.sensores.origem_configurada ? (
