@@ -31,6 +31,18 @@ Antes de atualizar uma implantação com dados:
 
 Nenhuma etapa acima deve rodar automaticamente por `git pull`. O código não copia retroativamente objetos de armazenamentos anteriores; confira o [guia do armazenamento](operacao_armazenamento.md).
 
+## Roteiro de demonstração
+
+No notebook que será usado na apresentação, confirme a versão integrada, os serviços saudáveis e a conectividade com a origem de sensores. Execute a validação automatizada com `python -B scripts/validar_interface.py --sensores-reais` quando houver ambiente local completo. Em seguida, abra o site, entre como administrador e:
+
+1. Confira temperatura (°C), umidade relativa (%) e pressão (hPa), com leituras recentes.
+2. Capture uma fotografia de um recipiente com inscrição usando a câmera física e acompanhe o envio.
+3. Aguarde o processamento assíncrono e abra o resultado com caixas e OCR, quando houver detecção válida.
+4. Confira o horário de captura, a associação ambiental e o histórico. Ausência de leitura deve aparecer explicitamente.
+5. Demonstre o perfil cliente e a restrição de envio. Não exponha credenciais, tokens nem imagens privadas.
+
+Se a origem do professor ainda não estiver disponível, identifique as leituras como simuladas, sem apresentá-las como medições físicas.
+
 ## Segurança
 
 Nunca subir `.env`, `.secrets`, tokens, dumps, fotografias reais ou arquivos `.local` ao Git. Não usar `down -v`, `prune`, `--remove-orphans` ou exclusão de buckets para concluir um deploy. O InfluxDB do professor ainda depende de credenciais reais somente leitura.

@@ -42,6 +42,8 @@ IMAGEM_INTERFACE = "sdiot-interface/interface-web:teste"
 IMAGEM_VALIDACAO = f"{PROJETO}-infra-validation:latest"
 IMAGEM_WORKER = f"{PROJETO}-analise-imagens:latest"
 PORTA_PROVA = os.getenv("PORTA_INTERFACE_PROVA", "8090")
+VERSAO_PROVA = os.getenv("VERSAO_PIPELINE_ANALISE", "yoloworld-s-categorias-r2")
+PERFIL_PROVA = {"VERSAO_PIPELINE_ANALISE": VERSAO_PROVA, "OCR_SEM_DETECCAO": "0"}
 DIRETORIO_LOCAL = RAIZ / ".local" / "validacao-interface"
 SEGREDOS = RAIZ / ".secrets"
 
@@ -144,7 +146,7 @@ def gerar_amostras():
     return destino
 
 
-def subir(sufixo, banco, arquivo_leitura):
+def subir(sufixo, banco, arquivo_leitura, sensores_reais=False):
     nome_api = f"sdiot-interface-api-{sufixo}"
     nome_web = f"sdiot-interface-web-{sufixo}"
     if docker("network", "inspect", REDE_PROVA, verificar=False).returncode:
@@ -152,7 +154,9 @@ def subir(sufixo, banco, arquivo_leitura):
     ambiente = ambiente_de(f"{PROJETO}-auth-api-1")
     ambiente.update(NOME_BANCO_METADADOS=banco, PREFIXO_OBJETOS_FOTOGRAFIAS=f"testes/{sufixo}/originais",
                     URL_INFLUX_LEITURA="", TOKEN_INFLUX_LEITURA="", BUCKET_FOTOGRAFIAS_PROTEGIDAS="",
-                    **POLITICA_PROVA, **DESTINO_PROVA)
+                    **POLITICA_PROVA, **DESTINO_PROVA, **PERFIL_PROVA)
+    if sensores_reais:
+        ambiente.update(ambiente_api())
     env_api = arquivo_ambiente(f"api-{sufixo}.env", ambiente)
     try:
         docker("run", "-d", "--name", nome_api, "--network", REDE_DADOS, "--env-file", str(env_api),
@@ -167,6 +171,8 @@ def subir(sufixo, banco, arquivo_leitura):
     finally:
         env_api.unlink(missing_ok=True)
     docker("network", "connect", REDE_PROVA, nome_api)
+    if sensores_reais:
+        docker("network", "connect", f"{PROJETO}_sd-net", nome_api)
     configuracao = (RAIZ / "services/interface-web/nginx/interface-web.conf").read_text(encoding="utf-8")
     conf_prova = DIRETORIO_LOCAL / f"nginx-{sufixo}.conf"
     alvo = "server auth-api:8000 resolve;"
@@ -193,7 +199,7 @@ def aguardar_api(nome_api, limite=90):
 def rodar_worker(banco):
     print("Executando worker real (--uma-vez) no banco de prova…", flush=True)
     ambiente = ambiente_de(f"{PROJETO}-analise-imagens-1")
-    ambiente.update(NOME_BANCO_METADADOS=banco, RECONCILIAR_TAREFAS_ANALISE="0")
+    ambiente.update(NOME_BANCO_METADADOS=banco, RECONCILIAR_TAREFAS_ANALISE="0", **PERFIL_PROVA)
     env_worker = arquivo_ambiente("worker.env", ambiente)
     try:
         resultado = docker("run", "--rm", "--network", REDE_DADOS, "--env-file", str(env_worker),
@@ -245,7 +251,9 @@ def main():
     opcoes = argparse.ArgumentParser(description=__doc__)
     opcoes.add_argument("--manter", action="store_true")
     opcoes.add_argument("--sem-construir", action="store_true")
+    opcoes.add_argument("--sensores-reais", action="store_true", help="Consulta o InfluxDB existente com o token de leitura da API.")
     argumentos = opcoes.parse_args()
+    os.environ["E2E_SENSORES_REAIS"] = "1" if argumentos.sensores_reais else "0"
     DIRETORIO_LOCAL.mkdir(parents=True, exist_ok=True)
     sufixo = uuid.uuid4().hex[:12]
     senhas = {"senha_admin": secrets.token_urlsafe(18), "senha_cliente": secrets.token_urlsafe(18)}
@@ -260,7 +268,7 @@ def main():
     arquivo_token.write_text(tokens["escrita"], encoding="utf-8")
     arquivo_leitura = DIRETORIO_LOCAL / f"token-metadados-leitura-{sufixo}"
     arquivo_leitura.write_text(tokens["leitura"], encoding="utf-8")
-    nome_api, nome_web = subir(sufixo, preparo["banco"], arquivo_leitura)
+    nome_api, nome_web = subir(sufixo, preparo["banco"], arquivo_leitura, argumentos.sensores_reais)
     resumo = {"banco": preparo["banco"], "prefixo": f"testes/{sufixo}/originais", "fase1": None, "worker": None,
               "sincronizador": None, "fase2": None}
     try:

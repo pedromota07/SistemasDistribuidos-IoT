@@ -1,17 +1,17 @@
 # Sistemas Distribuídos IoT
 
-Backend de monitoramento agrícola que recebe fotografias originais, processa imagens em segundo plano e consulta leituras de sensores por uma API autenticada.
+Sistema de monitoramento agrícola que recebe fotografias originais, processa imagens em segundo plano e consulta leituras de sensores por uma API autenticada.
 
 ## Funcionalidades
 
 - Login com JWT, consulta da conta e gestão de usuários. O perfil `cliente` consulta dados e o `administrador` também cadastra contas e envia fotos.
 - Envio e recuperação de JPEG e PNG de até 8 MiB, com verificação SHA-256. Quando o bucket protegido está configurado, a API recupera a versão original registrada.
-- Análise assíncrona de imagens com YOLOv8s e Tesseract. Na configuração da disciplina, o OCR só é executado após detectar `cup`, `vase` ou `potted plant`.
+- Análise assíncrona de imagens com YOLO-World v2-s e Tesseract. Na configuração da disciplina, o OCR só é executado após detectar `cup`, `vase` ou `potted plant`.
 - Consulta de sensores por intervalo de tempo, captura pelo celular ou notebook e histórico integrado de fotografias e leituras ambientais.
 
 ## Arquitetura
 
-A **FastAPI** usa o **PostgreSQL** para contas, metadados e fila de análise, e o **SeaweedFS** para os arquivos. Um worker Python lê a fila, processa as fotos com **YOLOv8s** e **Tesseract** e grava os resultados no PostgreSQL. No laboratório de telemetria, o simulador grava diretamente no **InfluxDB** local; a API consulta com credencial somente de leitura. O bucket de metadados fotográficos é separado. O ambiente é gerenciado com **Docker Compose**. [Arquitetura](docs/arquitetura_alvo.md) · [Diagramas do projeto](docs/diagramas.md).
+A **FastAPI** usa o **PostgreSQL** para contas, metadados e fila de análise, e o **SeaweedFS** para os arquivos. Um worker Python lê a fila, processa as fotos com **YOLO-World v2-s** e **Tesseract** e grava os resultados no PostgreSQL. No laboratório de telemetria, o simulador grava diretamente no **InfluxDB** local; a API consulta com credencial somente de leitura. Os originais das fotografias ficam exclusivamente no SeaweedFS; metadados e resultados ficam no PostgreSQL, com metadados ambientais sincronizados em bucket separado do InfluxDB quando configurado. O ambiente é gerenciado com **Docker Compose**. [Arquitetura](docs/arquitetura_alvo.md) · [Diagramas do projeto](docs/diagramas.md).
 
 ## Executar localmente
 
@@ -54,7 +54,7 @@ Com Docker Compose, execute as suítes unitárias dos serviços em um contêiner
 docker compose --profile tools run --rm --build --no-deps infra-validation
 ```
 
-Os guias de autenticação, fotografias e análise referenciam os testes de integração.
+Os guias de autenticação, fotografias e análise referenciam os testes de integração. Para validar a interface com o InfluxDB local em funcionamento, execute `python -B scripts/validar_interface.py --sensores-reais` (requer dependências Playwright e Chromium; usa ambiente de prova isolado).
 
 ## Limites atuais
 
