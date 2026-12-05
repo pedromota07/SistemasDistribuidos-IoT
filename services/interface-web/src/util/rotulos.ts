@@ -92,6 +92,11 @@ export function rotuloSincronizacao(estado: string, erro: string | null | undefi
   return aguardandoJanela ? { texto: "Aguardando leituras", tom: "neutro" } : { texto: "Sincronização pendente", tom: "neutro" };
 }
 
+/** Pendente, sem erro e sem associação calculada: dentro da janela de estabilização após a captura. */
+export function aguardandoLeituras(item?: { estado: string; erro_codigo?: string | null; estado_associacao?: string | null } | null) {
+  return item?.estado === "pendente" && !item.erro_codigo && !item.estado_associacao;
+}
+
 export const ESTADO_COMPONENTE: Record<string, RotuloEstado> = {
   saudavel: { texto: "Disponível", tom: "sucesso" },
   indisponivel: { texto: "Indisponível", tom: "erro" },

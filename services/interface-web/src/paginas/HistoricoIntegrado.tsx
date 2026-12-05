@@ -3,13 +3,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useHistoricoIntegrado } from "../api/consultas";
 import type { HistoricoIntegrado as Dados } from "../api/tipos";
 import { Aviso, Cabecalho, Carregando, FalhaConsulta, Rotulo, Secao, Selecao, Selo, Vazio } from "../componentes/base";
-import { CartaoSerie } from "../componentes/GraficoSerie";
+import { AlternarEnquadramento, CartaoSerie, intervaloComDados } from "../componentes/GraficoSerie";
 import { MiniaturaProtegida } from "../componentes/ImagemProtegida";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
 import { camposParaExibicao, formatarValorAmbiental } from "../util/monitoramento";
 import { seriesPorCampo } from "./Sensores";
 import { formatarDiferenca, formatarInstante, localParaRfc3339, periodoRecente } from "../util/datas";
-import { CAMPO_SENSOR, ESTADO_ANALISE, FONTE_HORARIO, ORIGEM_SENSORES, descreverCodigo, rotuloSincronizacao } from "../util/rotulos";
+import { CAMPO_SENSOR, ESTADO_ANALISE, FONTE_HORARIO, ORIGEM_SENSORES, aguardandoLeituras, descreverCodigo, rotuloSincronizacao } from "../util/rotulos";
 import type { ItemFotografia } from "../api/tipos";
 
 // Instante usado na correlação: EXIF com fuso ou, identificado, o declarado pelo navegador.
@@ -39,6 +39,7 @@ export function HistoricoIntegrado() {
   const inicial = busca.get("inicio") && busca.get("fim") ? { inicio: busca.get("inicio")!, fim: busca.get("fim")! } : periodoRecente(24);
   const [periodo, definirPeriodo] = useState<Periodo>({ inicio: localParaRfc3339(inicial.inicio)!, fim: localParaRfc3339(inicial.fim)! });
   const [tolerancia, definirTolerancia] = useState(600);
+  const [periodoInteiro, definirPeriodoInteiro] = useState(false);
   const consulta = useHistoricoIntegrado(periodo.inicio, periodo.fim, tolerancia);
   const dados = consulta.data;
   const series = useMemo(() => {
@@ -52,6 +53,12 @@ export function HistoricoIntegrado() {
       }),
     ]));
   }, [dados]);
+  // Mesmo enquadramento da tela de sensores: o eixo foca nas leituras quando elas ocupam só parte do período.
+  const enquadramento = useMemo(() => {
+    if (!dados) return null;
+    const total = { inicio: Date.parse(dados.inicio), fim: Date.parse(dados.fim) };
+    return { total, foco: intervaloComDados(Object.values(series), total) };
+  }, [dados, series]);
   const marcas = useMemo(() => (dados?.fotografias ?? []).flatMap((foto) => {
     const instante = instanteCaptura(foto);
     return instante ? [{ instante, rotulo: foto.foto_id.slice(0, 4) }] : [];
@@ -67,7 +74,7 @@ export function HistoricoIntegrado() {
         descricao="Sensores e fotografias no mesmo período." />
       <Secao className="mb-4">
         <div className="flex flex-wrap items-end gap-4">
-          <SeletorPeriodo inicial={inicial} aoAplicar={definirPeriodo} />
+          <SeletorPeriodo inicial={inicial} aoAplicar={(novo) => { definirPeriodo(novo); definirPeriodoInteiro(false); }} />
           <Rotulo texto="Tolerância foto ↔ leitura">
             <Selecao value={tolerancia} onChange={(e) => definirTolerancia(Number(e.target.value))}>
               {TOLERANCIAS.map((valor) => <option key={valor} value={valor}>{valor < 60 ? `${valor} s` : `${valor / 60} min`}</option>)}
@@ -86,13 +93,23 @@ export function HistoricoIntegrado() {
           {dados.sensores.consulta && (dados.sensores.consulta.quantidade === 0 ? (
             <Secao><Vazio titulo="Sem leituras de sensores no período" /></Secao>
           ) : (
-            <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
-              {campos.map((campo) => (
-                <CartaoSerie key={campo} campo={campo} titulo={CAMPO_SENSOR[campo] ?? campo} unidade={unidades[campo] ?? null}
-                  pontos={series[campo]} intervalo={{ inicio: Date.parse(dados.inicio), fim: Date.parse(dados.fim) }} marcas={marcas}
-                  janelaSegundos={dados.sensores.consulta?.agregacao?.janela_segundos}
-                  chaveVisao={`${dados.inicio}:${dados.fim}`} mensagemVazia="Sem valores no período" />
-              ))}
+            <div className="flex flex-col gap-3">
+              {(marcas.length > 0 || enquadramento?.foco) && <div className="flex flex-wrap items-center justify-between gap-2">
+                {marcas.length > 0 ? <p className="flex items-center gap-2 text-xs text-slate-600">
+                  <span aria-hidden className="inline-block h-3.5 border-l-2 border-dashed border-orange-700/60" />
+                  Linhas tracejadas: horário de captura das fotografias
+                </p> : <span />}
+                {enquadramento?.foco && <AlternarEnquadramento periodoInteiro={periodoInteiro}
+                  aoAlternar={() => definirPeriodoInteiro(!periodoInteiro)} />}
+              </div>}
+              <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
+                {campos.map((campo) => (
+                  <CartaoSerie key={campo} campo={campo} titulo={CAMPO_SENSOR[campo] ?? campo} unidade={unidades[campo] ?? null}
+                    pontos={series[campo]} intervalo={(!periodoInteiro && enquadramento?.foco) || enquadramento!.total} marcas={marcas}
+                    janelaSegundos={dados.sensores.consulta?.agregacao?.janela_segundos}
+                    chaveVisao={`${dados.inicio}:${dados.fim}:${periodoInteiro}`} mensagemVazia="Sem valores no período" />
+                ))}
+              </div>
             </div>
           ))}
 
@@ -143,7 +160,7 @@ export function HistoricoIntegrado() {
                           {sincronizacao?.disponivel && (
                             <td className="py-1.5 text-xs">
                               <Selo rotulo={rotuloSincronizacao(sincronizacao.fotos[foto.foto_id]?.estado ?? "nao_enfileirada",
-                                sincronizacao.fotos[foto.foto_id]?.erro_codigo)} />
+                                sincronizacao.fotos[foto.foto_id]?.erro_codigo, aguardandoLeituras(sincronizacao.fotos[foto.foto_id]))} />
                             </td>
                           )}
                         </tr>

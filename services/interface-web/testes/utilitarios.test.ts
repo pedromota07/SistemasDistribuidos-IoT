@@ -1,11 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { ErroApi, definirToken, interpretarErro, registrarExpiracao, requisitar } from "../src/api/cliente";
 import { validarArquivo } from "../src/componentes/EnvioFotografias";
-import { intervaloComDados, serieParaExibicao } from "../src/componentes/GraficoSerie";
+import { AMPLITUDE_MINIMA, intervaloComDados, limitesEixo, serieParaExibicao } from "../src/componentes/GraficoSerie";
 import { gerarCsv, seriesPorCampo } from "../src/paginas/Sensores";
 import { formatarHorarioCivil, localParaRfc3339 } from "../src/util/datas";
 import { dimensoesOrientadas, lerOrientacaoExif, orientarCaixa } from "../src/util/orientacao";
-import { MOTIVO_OCR, descreverCodigo } from "../src/util/rotulos";
+import { MOTIVO_OCR, aguardandoLeituras, descreverCodigo, rotuloSincronizacao } from "../src/util/rotulos";
+
+describe("rótulo da associação no histórico", () => {
+  it("mostra 'Aguardando leituras' só dentro da janela; erro e associação calculada têm rótulo próprio", () => {
+    const rotulo = (item: { estado: string; erro_codigo: string | null; estado_associacao: string | null }) =>
+      rotuloSincronizacao(item.estado, item.erro_codigo, aguardandoLeituras(item)).texto;
+    expect(rotulo({ estado: "pendente", erro_codigo: null, estado_associacao: null })).toBe("Aguardando leituras");
+    expect(rotulo({ estado: "pendente", erro_codigo: "destino_indisponivel", estado_associacao: null })).toBe("InfluxDB de metadados indisponível");
+    expect(rotulo({ estado: "pendente", erro_codigo: null, estado_associacao: "correspondencia_encontrada" })).toBe("Sincronização pendente");
+    expect(rotulo({ estado: "sincronizado", erro_codigo: null, estado_associacao: "correspondencia_encontrada" })).toBe("Sincronizado");
+    expect(aguardandoLeituras(undefined)).toBe(false);
+  });
+});
 
 describe("rótulos da análise", () => {
   it("descreve os códigos de falha emitidos pela API e o motivo do OCR sem citar versão", () => {
@@ -45,6 +57,32 @@ describe("enquadramento dos gráficos", () => {
     expect(intervaloComDados([[ponto(0)]], periodo)).toEqual({ inicio, fim: inicio + 15_000 });
     expect(intervaloComDados([[ponto(1000), ponto(4 * dia - 1000)]], periodo)).toBeNull();
     expect(intervaloComDados([[]], periodo)).toBeNull();
+  });
+});
+
+describe("escala vertical dos gráficos", () => {
+  it("amplia oscilações pequenas até a amplitude mínima, com limites redondos que contêm os dados", () => {
+    expect(limitesEixo(23.34, 23.49, AMPLITUDE_MINIMA.temperature)).toEqual({ inicio: 22, fim: 24.5, passo: 0.5 });
+    expect(limitesEixo(59.7, 60.2, AMPLITUDE_MINIMA.humidity)).toEqual({ inicio: 56, fim: 64, passo: 2 });
+    expect(limitesEixo(1013.22, 1013.3, AMPLITUDE_MINIMA.pressure)).toEqual({ inicio: 1012, fim: 1014.5, passo: 0.5 });
+  });
+
+  it("mantém a variação real quando ela supera a amplitude mínima", () => {
+    expect(limitesEixo(21.8, 25.1, AMPLITUDE_MINIMA.temperature)).toEqual({ inicio: 21, fim: 26, passo: 1 });
+    expect(limitesEixo(0.12, 0.13)).toEqual({ inicio: 0.12, fim: 0.13, passo: 0.0025 });
+  });
+
+  it("trata série constante, valores negativos e entradas inválidas", () => {
+    expect(limitesEixo(23.4, 23.4, AMPLITUDE_MINIMA.temperature)).toEqual({ inicio: 22, fim: 24.5, passo: 0.5 });
+    expect(limitesEixo(-60, -60)).toEqual({ inicio: -64, fim: -56, passo: 2 });
+    expect(limitesEixo(Number.NaN, 1, 2)).toBeNull();
+    expect(limitesEixo(2, 1, 2)).toBeNull();
+    for (const [minimo, maximo, amplitude] of [[23.34, 23.49, 2], [-3.7, 12.2, 0], [1013.22, 1013.3, 2], [0, 0, 0]]) {
+      const eixo = limitesEixo(minimo, maximo, amplitude)!;
+      expect(eixo.inicio).toBeLessThanOrEqual(minimo);
+      expect(eixo.fim).toBeGreaterThanOrEqual(maximo);
+      expect(eixo.fim - eixo.inicio).toBeGreaterThanOrEqual(amplitude);
+    }
   });
 });
 

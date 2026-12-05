@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
-import { Activity, Droplets, Gauge, Radio, Thermometer } from "lucide-react";
+import { Activity, Droplets, Gauge, Maximize2, Minimize2, Radio, Thermometer } from "lucide-react";
 import { LineChart } from "echarts/charts";
 import { DataZoomComponent, GridComponent, MarkLineComponent, TooltipComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { formatarInstante } from "../util/datas";
 import { valorAmbiental } from "../util/monitoramento";
-import { Vazio } from "./base";
+import { Botao, Vazio } from "./base";
 
 echarts.use([LineChart, DataZoomComponent, GridComponent, TooltipComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -25,6 +25,9 @@ const TEMAS = {
   rssi: { icone: Radio, cor: "#475569", fundo: "#f1f5f9" },
 };
 const TEMA_PADRAO = { icone: Activity, cor: "#475569", fundo: "#f1f5f9" };
+// Amplitude mínima do eixo vertical, na unidade exibida (pressão já em hPa): o ruído de poucos centésimos
+// não vira um "serrote" de altura total, e uma série estável aparece estável.
+export const AMPLITUDE_MINIMA: Record<string, number> = { temperature: 2, humidity: 5, pressure: 2, rssi: 10 };
 const SEM_MARCAS: Marca[] = [];
 const numeros = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 const escala = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
@@ -49,6 +52,46 @@ export function intervaloComDados(series: PontoSerie[][], periodo: IntervaloGraf
   const inicio = Math.max(periodo.inicio, Math.floor(primeiro - margem));
   const fim = Math.min(periodo.fim, Math.ceil(ultimo + margem));
   return fim - inicio < (periodo.fim - periodo.inicio) * 0.75 ? { inicio, fim } : null;
+}
+
+function passoRedondo(bruto: number) {
+  const potencia = 10 ** Math.floor(Math.log10(bruto));
+  const fracao = bruto / potencia;
+  const fator = [1, 2, 2.5, 5].find(candidato => fracao <= candidato + 1e-9) ?? 10;
+  return Number((fator * potencia).toPrecision(12));
+}
+
+function casasDecimais(passo: number) {
+  let casas = 0;
+  while (casas < 12 && Math.abs(Math.round(passo * 10 ** casas) - passo * 10 ** casas) > 1e-6) casas++;
+  return casas;
+}
+
+/** Limites "redondos" do eixo vertical: contêm todos os valores e têm pelo menos a amplitude mínima, centrados nos dados. */
+export function limitesEixo(minimo: number, maximo: number, amplitudeMinima = 0) {
+  if (!Number.isFinite(minimo) || !Number.isFinite(maximo) || maximo < minimo) return null;
+  const centro = (minimo + maximo) / 2;
+  const amplitude = Math.max(maximo - minimo, amplitudeMinima) || Math.abs(centro) * 0.1 || 1;
+  const passo = passoRedondo(amplitude / 4);
+  const casas = casasDecimais(passo);
+  const arredondar = (valor: number) => Number(valor.toFixed(casas)) || 0;
+  let inicio = arredondar(Math.floor((centro - amplitude / 2) / passo + 1e-9) * passo);
+  let fim = arredondar(Math.ceil((centro + amplitude / 2) / passo - 1e-9) * passo);
+  if (inicio > minimo) inicio = arredondar(inicio - passo);
+  if (fim < maximo) fim = arredondar(fim + passo);
+  return { inicio, fim, passo };
+}
+
+export function AlternarEnquadramento({ periodoInteiro, aoAlternar }: { periodoInteiro: boolean; aoAlternar: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {!periodoInteiro && <span className="text-xs text-slate-600">Zoom nas leituras disponíveis</span>}
+      <Botao type="button" onClick={aoAlternar}>
+        {periodoInteiro ? <Minimize2 className="h-3.5 w-3.5" aria-hidden /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden />}
+        {periodoInteiro ? "Focar nas leituras" : "Mostrar período inteiro"}
+      </Botao>
+    </div>
+  );
 }
 
 function pontosComLacunas(pontos: PontoSerie[], janelaSegundos?: number) {
@@ -77,8 +120,8 @@ interface Propriedades {
   marcas?: Marca[];
 }
 
-function GraficoSerie({ titulo, unidade, pontos, intervalo, janelaSegundos, marcas = SEM_MARCAS, cor }:
-  Omit<Propriedades, "campo"> & { cor: string }) {
+function GraficoSerie({ titulo, unidade, pontos, intervalo, janelaSegundos, marcas = SEM_MARCAS, cor, amplitudeMinima }:
+  Omit<Propriedades, "campo"> & { cor: string; amplitudeMinima?: number }) {
   const elemento = useRef<HTMLDivElement | null>(null);
   const instancia = useRef<echarts.EChartsType | null>(null);
   const { inicio, fim } = intervalo;
@@ -112,6 +155,8 @@ function GraficoSerie({ titulo, unidade, pontos, intervalo, janelaSegundos, marc
   useEffect(() => {
     const formatoTempo = fim - inicio > 24 * 3600_000 ? diaMes
       : fim - inicio <= 120_000 ? horaComSegundos : horaCurta;
+    const valores = pontos.map(ponto => ponto.valor);
+    const eixo = limitesEixo(Math.min(...valores), Math.max(...valores), amplitudeMinima);
     instancia.current?.setOption({
       tooltip: {
         trigger: "axis", confine: true, backgroundColor: "#0f172a", borderWidth: 0,
@@ -134,6 +179,7 @@ function GraficoSerie({ titulo, unidade, pontos, intervalo, janelaSegundos, marc
       },
       yAxis: {
         type: "value", scale: true, splitNumber: 4,
+        min: eixo?.inicio ?? "dataMin", max: eixo?.fim ?? "dataMax", interval: eixo?.passo,
         axisLabel: { color: "#475569", fontSize: 11, formatter: (valor: number) => escala.format(valor) },
         splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
       },
@@ -146,12 +192,12 @@ function GraficoSerie({ titulo, unidade, pontos, intervalo, janelaSegundos, marc
         data: pontosComLacunas(pontos, janelaSegundos),
         markLine: {
           symbol: "none", silent: true, label: { show: false },
-          lineStyle: { color: "#c2410c", type: "dashed" },
+          lineStyle: { color: "#c2410c", type: "dashed", width: 1, opacity: 0.55 },
           data: marcas.map(({ rotulo, instante }) => ({ name: rotulo, xAxis: Date.parse(instante) })),
         },
       }],
     });
-  }, [cor, titulo, unidade, pontos, inicio, fim, janelaSegundos, marcas]);
+  }, [cor, titulo, unidade, pontos, inicio, fim, janelaSegundos, marcas, amplitudeMinima]);
 
   return <div ref={elemento} role="img" aria-label={`Gráfico de ${titulo}`} className="h-56 w-full" />;
 }
@@ -194,7 +240,7 @@ export function CartaoSerie({ campo, titulo, unidade: unidadeOrigem, pontos: pon
       {ultima ? <>
         <div className="px-1.5">
           <GraficoSerie key={chaveVisao} titulo={titulo} unidade={unidade} pontos={pontos} intervalo={intervalo}
-            janelaSegundos={janelaSegundos} marcas={marcas} cor={tema.cor} />
+            janelaSegundos={janelaSegundos} marcas={marcas} cor={tema.cor} amplitudeMinima={AMPLITUDE_MINIMA[campo]} />
         </div>
         <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-t border-slate-100 px-4 py-2.5 text-xs text-slate-600">
           <span>{pontos.length} {pontos.length === 1 ? "ponto" : "pontos"}</span>

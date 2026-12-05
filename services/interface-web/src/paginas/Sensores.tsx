@@ -1,10 +1,10 @@
-import { Download, Maximize2, Minimize2 } from "lucide-react";
+import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ErroApi } from "../api/cliente";
 import { useLeiturasSensores } from "../api/consultas";
 import type { LeituraSensor, RespostaSensores } from "../api/tipos";
 import { Aviso, Botao, Cabecalho, Carregando, FalhaConsulta, Secao, Selecao, Vazio } from "../componentes/base";
-import { CartaoSerie, intervaloComDados, type PontoSerie } from "../componentes/GraficoSerie";
+import { AlternarEnquadramento, CartaoSerie, intervaloComDados, type PontoSerie } from "../componentes/GraficoSerie";
 import { camposParaExibicao, formatarValorAmbiental } from "../util/monitoramento";
 import { AlertaTemperatura } from "../componentes/MonitoramentoAmbiental";
 import { SeletorPeriodo, type Periodo } from "../componentes/SeletorPeriodo";
@@ -121,13 +121,8 @@ export function Sensores() {
               <span className="font-semibold">{ORIGEM_SENSORES[dados.origem ?? "remota"] ?? dados.origem}</span>
 
             </div>
-            {intervalo.foco && <div className="flex flex-wrap items-center gap-2">
-              {!periodoInteiro && <span className="text-xs text-slate-600">Zoom nas leituras disponíveis</span>}
-              <Botao type="button" onClick={() => definirPeriodoInteiro(!periodoInteiro)}>
-                {periodoInteiro ? <Minimize2 className="h-3.5 w-3.5" aria-hidden /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden />}
-                {periodoInteiro ? "Focar nas leituras" : "Mostrar período inteiro"}
-              </Botao>
-            </div>}
+            {intervalo.foco && <AlternarEnquadramento periodoInteiro={periodoInteiro}
+              aoAlternar={() => definirPeriodoInteiro(!periodoInteiro)} />}
           </div>
           {!consulta.isError && <div className="mb-3"><AlertaTemperatura dados={dados} historico={horasRecentes === null} /></div>}
           {dados.agregacao && <p className="mb-3 text-xs text-slate-600">As médias não disparam alerta de temperatura. Consulte leituras brutas ou a visão geral.</p>}
